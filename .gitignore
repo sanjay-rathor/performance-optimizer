@@ -1,0 +1,8 @@
+node_modules/
+logs/
+storage/uploads/
+storage/jobs/
+storage/smoke/
+*.zip
+*.log
+.env

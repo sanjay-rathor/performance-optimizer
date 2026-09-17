@@ -4,6 +4,9 @@
   "description": "Upload a landing page ZIP, optimize HTML/CSS/JS, convert JPG/PNG images to WebP, and download an optimized ZIP.",
   "private": true,
   "main": "server.js",
+  "engines": {
+    "node": ">=20.17.0"
+  },
   "scripts": {
     "start": "node server.js",
     "optimize": "node src/cli.js",

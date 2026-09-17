@@ -24,6 +24,7 @@
   const warnings = document.getElementById("warnings");
   const warningList = document.getElementById("warningList");
 
+  const NETLIFY_BINARY_UPLOAD_LIMIT_BYTES = 4.5 * 1024 * 1024;
   let selectedFile = null;
 
   function formatBytes(bytes) {
@@ -65,12 +66,24 @@
     serverChip.textContent = isBusy ? "Working" : "Ready";
   }
 
+  function isNetlifyHost() {
+    return window.location.hostname.endsWith(".netlify.app");
+  }
+
+  function getNetlifyUploadLimitMessage() {
+    return `This ZIP is too large for Netlify upload processing. Netlify binary uploads are effectively limited to about ${formatBytes(NETLIFY_BINARY_UPLOAD_LIMIT_BYTES)} for Functions. Use the local Node app or deploy the backend to Render/Railway/Fly.io.`;
+  }
+
   function getServerResponseError(request) {
     const contentType = request.getResponseHeader("content-type") || "";
     const body = request.responseText || "";
 
     if (request.status === 413) {
       return "Upload is too large for this host. Netlify Functions have small request limits for binary uploads.";
+    }
+
+    if ((request.status === 400 || request.status === 0) && selectedFile && selectedFile.size > NETLIFY_BINARY_UPLOAD_LIMIT_BYTES) {
+      return getNetlifyUploadLimitMessage();
     }
 
     if (contentType.includes("text/html") || body.trim().startsWith("<")) {
@@ -173,6 +186,11 @@
 
   function uploadFile() {
     if (!selectedFile) {
+      return;
+    }
+
+    if (isNetlifyHost() && selectedFile.size > NETLIFY_BINARY_UPLOAD_LIMIT_BYTES) {
+      setProgress(0, getNetlifyUploadLimitMessage());
       return;
     }
 
