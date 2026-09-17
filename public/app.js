@@ -65,6 +65,21 @@
     serverChip.textContent = isBusy ? "Working" : "Ready";
   }
 
+  function getServerResponseError(request) {
+    const contentType = request.getResponseHeader("content-type") || "";
+    const body = request.responseText || "";
+
+    if (request.status === 413) {
+      return "Upload is too large for this host. Netlify Functions have small request limits for binary uploads.";
+    }
+
+    if (contentType.includes("text/html") || body.trim().startsWith("<")) {
+      return "Backend API is not running. Netlify static hosting cannot run server.js, so /api/optimize returned an HTML page instead of JSON.";
+    }
+
+    return `Unexpected server response${request.status ? ` (${request.status})` : ""}.`;
+  }
+
   function resetDownloadLinks() {
     for (const link of [downloadLink, reportLink]) {
       link.href = "#";
@@ -188,7 +203,7 @@
       try {
         data = JSON.parse(request.responseText);
       } catch (_error) {
-        setProgress(0, "Unexpected server response.");
+        setProgress(0, getServerResponseError(request));
         return;
       }
 
