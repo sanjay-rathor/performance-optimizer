@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#081018">
+  <title>LP Optimizer</title>
+  <link rel="icon" href="assets/images/favicon.ico" sizes="32x32">
+  <link rel="icon" type="image/png" href="assets/images/favicon-32x32.png" sizes="32x32">
+  <link rel="apple-touch-icon" href="assets/images/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="ambient-grid" aria-hidden="true"></div>
+
+  <main class="app-shell">
+    <header class="topbar">
+      <a class="brand-lockup" href="http://localhost/qualitychecker/tools/" aria-label="Back to Growthtrack App Suite">
+        <span class="brand-logo">
+          <img src="assets/images/logo.png" alt="Growthtrack logo" onerror="this.style.display='none';this.nextElementSibling.style.display='grid'">
+          <span class="logo-fallback">GT</span>
+        </span>
+        <span class="brand-copy">
+          <span>Growthtrack</span>
+          <strong>App Suite</strong>
+        </span>
+      </a>
+      <div class="topbar-copy">
+        <p class="eyebrow">Performance ZIP optimizer</p>
+      </div>
+      <div class="server-chip" id="serverChip">Ready</div>
+    </header>
+
+    <section class="workspace" aria-label="Optimizer workspace">
+      <section class="upload-panel">
+        <div class="drop-zone" id="dropZone">
+          <input id="zipInput" type="file" accept=".zip,application/zip,application/x-zip-compressed">
+          <div class="drop-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false">
+              <path d="M12 16V4"></path>
+              <path d="m7 9 5-5 5 5"></path>
+              <path d="M20 16.5v1.8A2.7 2.7 0 0 1 17.3 21H6.7A2.7 2.7 0 0 1 4 18.3v-1.8"></path>
+            </svg>
+          </div>
+          <h2>Upload landing page ZIP</h2>
+          <p id="fileLabel">Drop ZIP here or choose a file containing HTML, CSS, JS, and images.</p>
+          <button class="button button-secondary" type="button" id="chooseButton">Choose ZIP</button>
+        </div>
+
+        <div class="controls">
+          <label class="quality-control" for="qualityRange">
+            <span>WebP quality</span>
+            <strong id="qualityValue">78</strong>
+            <input id="qualityRange" type="range" min="40" max="95" value="78">
+          </label>
+
+          <fieldset class="minify-options" aria-label="Minify options">
+            <legend>Minify</legend>
+            <label>
+              <input id="minifyHtml" type="checkbox" checked>
+              <span>HTML</span>
+            </label>
+            <label>
+              <input id="minifyCss" type="checkbox" checked>
+              <span>CSS</span>
+            </label>
+            <label>
+              <input id="minifyJs" type="checkbox" checked>
+              <span>JS</span>
+            </label>
+          </fieldset>
+
+          <button class="button button-primary" type="button" id="optimizeButton" disabled>
+            Optimize ZIP
+          </button>
+        </div>
+
+        <div class="progress-block" aria-live="polite">
+          <div class="progress-label">
+            <span id="statusText">Waiting for ZIP upload.</span>
+            <strong id="progressText">0%</strong>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="summary-panel" aria-label="Optimization summary">
+        <div class="metric">
+          <span>Images converted</span>
+          <strong id="imagesConverted">0</strong>
+        </div>
+        <div class="metric">
+          <span>Image savings</span>
+          <strong id="imageSavings">0 B</strong>
+        </div>
+        <div class="metric">
+          <span>HTML/CSS/JS files</span>
+          <strong id="codeFiles">0</strong>
+        </div>
+        <div class="metric">
+          <span>Final ZIP</span>
+          <strong id="zipSize">0 B</strong>
+        </div>
+        <div class="download-actions">
+          <a class="button button-primary is-disabled" id="downloadLink" href="#" aria-disabled="true">Download ZIP</a>
+          <a class="button button-secondary is-disabled" id="reportLink" href="#" aria-disabled="true" target="_blank" rel="noopener">View report</a>
+        </div>
+      </aside>
+    </section>
+
+    <section class="report-panel" aria-label="Optimization report">
+      <div class="section-heading">
+        <div>
+          <h2>Optimization Report</h2>
+          <p id="reportSubtitle">Run an upload to see converted images, rewritten references, and warnings.</p>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Image</th>
+              <th>Output</th>
+              <th>Original</th>
+              <th>WebP</th>
+              <th>Saved</th>
+            </tr>
+          </thead>
+          <tbody id="imageRows">
+            <tr class="empty-row">
+              <td colspan="5">No optimization report yet.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="warnings" id="warnings" hidden>
+        <h3>Warnings</h3>
+        <ul id="warningList"></ul>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

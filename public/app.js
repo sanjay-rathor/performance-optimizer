@@ -1,0 +1,250 @@
+(function () {
+  const zipInput = document.getElementById("zipInput");
+  const chooseButton = document.getElementById("chooseButton");
+  const dropZone = document.getElementById("dropZone");
+  const fileLabel = document.getElementById("fileLabel");
+  const qualityRange = document.getElementById("qualityRange");
+  const qualityValue = document.getElementById("qualityValue");
+  const minifyHtml = document.getElementById("minifyHtml");
+  const minifyCss = document.getElementById("minifyCss");
+  const minifyJs = document.getElementById("minifyJs");
+  const optimizeButton = document.getElementById("optimizeButton");
+  const statusText = document.getElementById("statusText");
+  const progressText = document.getElementById("progressText");
+  const progressFill = document.getElementById("progressFill");
+  const serverChip = document.getElementById("serverChip");
+  const imagesConverted = document.getElementById("imagesConverted");
+  const imageSavings = document.getElementById("imageSavings");
+  const codeFiles = document.getElementById("codeFiles");
+  const zipSize = document.getElementById("zipSize");
+  const downloadLink = document.getElementById("downloadLink");
+  const reportLink = document.getElementById("reportLink");
+  const imageRows = document.getElementById("imageRows");
+  const reportSubtitle = document.getElementById("reportSubtitle");
+  const warnings = document.getElementById("warnings");
+  const warningList = document.getElementById("warningList");
+
+  let selectedFile = null;
+
+  function formatBytes(bytes) {
+    const value = Number(bytes || 0);
+
+    if (value < 1024) {
+      return `${value} B`;
+    }
+
+    const units = ["KB", "MB", "GB"];
+    let size = value / 1024;
+    let index = 0;
+
+    while (size >= 1024 && index < units.length - 1) {
+      size /= 1024;
+      index += 1;
+    }
+
+    return `${size.toFixed(size >= 10 ? 1 : 2)} ${units[index]}`;
+  }
+
+  function setProgress(percent, label) {
+    const safePercent = Math.max(0, Math.min(100, Math.round(percent)));
+    progressFill.style.width = `${safePercent}%`;
+    progressText.textContent = `${safePercent}%`;
+
+    if (label) {
+      statusText.textContent = label;
+    }
+  }
+
+  function setBusy(isBusy) {
+    optimizeButton.disabled = isBusy || !selectedFile;
+    zipInput.disabled = isBusy;
+    qualityRange.disabled = isBusy;
+    minifyHtml.disabled = isBusy;
+    minifyCss.disabled = isBusy;
+    minifyJs.disabled = isBusy;
+    serverChip.textContent = isBusy ? "Working" : "Ready";
+  }
+
+  function resetDownloadLinks() {
+    for (const link of [downloadLink, reportLink]) {
+      link.href = "#";
+      link.classList.add("is-disabled");
+      link.setAttribute("aria-disabled", "true");
+    }
+  }
+
+  function setDownloadLinks(data) {
+    downloadLink.href = data.downloadUrl;
+    reportLink.href = data.reportUrl;
+
+    for (const link of [downloadLink, reportLink]) {
+      link.classList.remove("is-disabled");
+      link.removeAttribute("aria-disabled");
+    }
+  }
+
+  function renderWarnings(report) {
+    warningList.innerHTML = "";
+
+    if (!report.warnings || report.warnings.length === 0) {
+      warnings.hidden = true;
+      return;
+    }
+
+    for (const warning of report.warnings) {
+      const item = document.createElement("li");
+      item.textContent = `${warning.file || warning.type}: ${warning.message}`;
+      warningList.appendChild(item);
+    }
+
+    warnings.hidden = false;
+  }
+
+  function renderImages(report) {
+    imageRows.innerHTML = "";
+
+    if (!report.images || report.images.length === 0) {
+      imageRows.innerHTML = "<tr class=\"empty-row\"><td colspan=\"5\">No images were found in this ZIP.</td></tr>";
+      return;
+    }
+
+    for (const image of report.images) {
+      const row = document.createElement("tr");
+      const savedLabel = `${formatBytes(image.savedBytes)} (${image.savingsPercent}%)`;
+
+      row.innerHTML = [
+        `<td>${image.source}</td>`,
+        `<td>${image.output}</td>`,
+        `<td>${formatBytes(image.originalBytes)}</td>`,
+        `<td>${formatBytes(image.optimizedBytes)}</td>`,
+        `<td>${savedLabel}</td>`
+      ].join("");
+
+      imageRows.appendChild(row);
+    }
+  }
+
+  function renderReport(data) {
+    const report = data.report;
+    const summary = report.summary;
+    const optimizedCodeFiles = summary.htmlFilesOptimized + summary.cssFilesOptimized + summary.jsFilesOptimized;
+
+    imagesConverted.textContent = String(summary.imagesConverted);
+    imageSavings.textContent = formatBytes(summary.imageBytesSaved);
+    codeFiles.textContent = String(optimizedCodeFiles);
+    zipSize.textContent = formatBytes(summary.zippedBytes);
+
+    reportSubtitle.textContent = `${summary.htmlFilesOptimized} HTML, ${summary.cssFilesOptimized} CSS, and ${summary.jsFilesOptimized} JS files optimized.`;
+
+    renderImages(report);
+    renderWarnings(report);
+    setDownloadLinks(data);
+  }
+
+  function handleFile(file) {
+    selectedFile = file || null;
+    resetDownloadLinks();
+
+    if (!selectedFile) {
+      fileLabel.textContent = "Drop ZIP here or choose a file containing HTML, CSS, JS, and images.";
+      optimizeButton.disabled = true;
+      return;
+    }
+
+    fileLabel.textContent = `${selectedFile.name} (${formatBytes(selectedFile.size)})`;
+    optimizeButton.disabled = false;
+    setProgress(0, "Ready to optimize.");
+  }
+
+  function uploadFile() {
+    if (!selectedFile) {
+      return;
+    }
+
+    const formData = new FormData();
+    const request = new XMLHttpRequest();
+
+    formData.append("zip", selectedFile);
+    formData.append("quality", qualityRange.value);
+    formData.append("minifyHtml", String(minifyHtml.checked));
+    formData.append("minifyCss", String(minifyCss.checked));
+    formData.append("minifyJs", String(minifyJs.checked));
+
+    setBusy(true);
+    resetDownloadLinks();
+    setProgress(2, "Uploading ZIP...");
+
+    request.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable) {
+        setProgress((event.loaded / event.total) * 50, "Uploading ZIP...");
+      }
+    });
+
+    request.addEventListener("load", () => {
+      setBusy(false);
+
+      let data = null;
+
+      try {
+        data = JSON.parse(request.responseText);
+      } catch (_error) {
+        setProgress(0, "Unexpected server response.");
+        return;
+      }
+
+      if (request.status < 200 || request.status >= 300) {
+        setProgress(0, data.error || "Optimization failed.");
+        return;
+      }
+
+      setProgress(100, "Optimization complete.");
+      renderReport(data);
+    });
+
+    request.addEventListener("error", () => {
+      setBusy(false);
+      setProgress(0, "Network error while uploading.");
+    });
+
+    request.open("POST", "/api/optimize");
+    request.send(formData);
+    setProgress(55, "Optimizing files...");
+  }
+
+  qualityRange.addEventListener("input", () => {
+    qualityValue.textContent = qualityRange.value;
+  });
+
+  zipInput.addEventListener("change", () => {
+    handleFile(zipInput.files[0]);
+  });
+
+  chooseButton.addEventListener("click", () => {
+    zipInput.click();
+  });
+
+  optimizeButton.addEventListener("click", uploadFile);
+
+  for (const eventName of ["dragenter", "dragover"]) {
+    dropZone.addEventListener(eventName, (event) => {
+      event.preventDefault();
+      dropZone.classList.add("is-dragging");
+    });
+  }
+
+  for (const eventName of ["dragleave", "drop"]) {
+    dropZone.addEventListener(eventName, (event) => {
+      event.preventDefault();
+      dropZone.classList.remove("is-dragging");
+    });
+  }
+
+  dropZone.addEventListener("drop", (event) => {
+    const file = event.dataTransfer.files[0];
+
+    if (file) {
+      zipInput.files = event.dataTransfer.files;
+      handleFile(file);
+    }
+  });
+}());

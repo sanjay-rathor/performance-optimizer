@@ -1,0 +1,435 @@
+{
+  "generatedAt": "2026-09-17T05:21:48.958Z",
+  "mode": "safe",
+  "webpQuality": 78,
+  "options": {
+    "minifyHtml": false,
+    "minifyCss": false,
+    "minifyJs": false
+  },
+  "summary": {
+    "imagesFound": 33,
+    "imagesConverted": 33,
+    "originalImagesRemoved": 33,
+    "originalImageBytes": 8293213,
+    "optimizedImageBytes": 1612248,
+    "imageBytesSaved": 6680965,
+    "originalProjectBytes": 9662712,
+    "optimizedProjectBytes": 2983414,
+    "zippedBytes": 2837867,
+    "htmlFilesOptimized": 3,
+    "cssFilesOptimized": 4,
+    "jsFilesOptimized": 1
+  },
+  "images": [
+    {
+      "source": "assets/img/abhishek.png",
+      "output": "assets/img/abhishek.webp",
+      "width": 3147,
+      "height": 3532,
+      "originalBytes": 529400,
+      "optimizedBytes": 155122,
+      "savedBytes": 374278,
+      "savingsPercent": 70.7
+    },
+    {
+      "source": "assets/img/abi.png",
+      "output": "assets/img/abi.webp",
+      "width": 717,
+      "height": 678,
+      "originalBytes": 377004,
+      "optimizedBytes": 24776,
+      "savedBytes": 352228,
+      "savingsPercent": 93.43
+    },
+    {
+      "source": "assets/img/accenture.png",
+      "output": "assets/img/accenture.webp",
+      "width": 183,
+      "height": 49,
+      "originalBytes": 3367,
+      "optimizedBytes": 1748,
+      "savedBytes": 1619,
+      "savingsPercent": 48.08
+    },
+    {
+      "source": "assets/img/aj.png",
+      "output": "assets/img/aj.webp",
+      "width": 717,
+      "height": 678,
+      "originalBytes": 386345,
+      "optimizedBytes": 24330,
+      "savedBytes": 362015,
+      "savingsPercent": 93.7
+    },
+    {
+      "source": "assets/img/ajay.png",
+      "output": "assets/img/ajay.webp",
+      "width": 3147,
+      "height": 3531,
+      "originalBytes": 545672,
+      "optimizedBytes": 154024,
+      "savedBytes": 391648,
+      "savingsPercent": 71.77
+    },
+    {
+      "source": "assets/img/an.png",
+      "output": "assets/img/an.webp",
+      "width": 717,
+      "height": 678,
+      "originalBytes": 397774,
+      "optimizedBytes": 22932,
+      "savedBytes": 374842,
+      "savingsPercent": 94.23
+    },
+    {
+      "source": "assets/img/anand.png",
+      "output": "assets/img/anand.webp",
+      "width": 3158,
+      "height": 3532,
+      "originalBytes": 365434,
+      "optimizedBytes": 142834,
+      "savedBytes": 222600,
+      "savingsPercent": 60.91
+    },
+    {
+      "source": "assets/img/banner.jpg",
+      "output": "assets/img/banner.webp",
+      "width": 1920,
+      "height": 1081,
+      "originalBytes": 162670,
+      "optimizedBytes": 53072,
+      "savedBytes": 109598,
+      "savingsPercent": 67.37
+    },
+    {
+      "source": "assets/img/big-pic.png",
+      "output": "assets/img/big-pic.webp",
+      "width": 1687,
+      "height": 776,
+      "originalBytes": 2069799,
+      "optimizedBytes": 145896,
+      "savedBytes": 1923903,
+      "savingsPercent": 92.95
+    },
+    {
+      "source": "assets/img/Building.png",
+      "output": "assets/img/Building.webp",
+      "width": 788,
+      "height": 1200,
+      "originalBytes": 457487,
+      "optimizedBytes": 117094,
+      "savedBytes": 340393,
+      "savingsPercent": 74.4
+    },
+    {
+      "source": "assets/img/clipbg.png",
+      "output": "assets/img/clipbg.webp",
+      "width": 404,
+      "height": 404,
+      "originalBytes": 4161,
+      "optimizedBytes": 2794,
+      "savedBytes": 1367,
+      "savingsPercent": 32.85
+    },
+    {
+      "source": "assets/img/cor.jpg",
+      "output": "assets/img/cor.webp",
+      "width": 1920,
+      "height": 701,
+      "originalBytes": 110152,
+      "optimizedBytes": 43050,
+      "savedBytes": 67102,
+      "savingsPercent": 60.92
+    },
+    {
+      "source": "assets/img/deloitte.png",
+      "output": "assets/img/deloitte.webp",
+      "width": 168,
+      "height": 32,
+      "originalBytes": 3049,
+      "optimizedBytes": 1296,
+      "savedBytes": 1753,
+      "savingsPercent": 57.49
+    },
+    {
+      "source": "assets/img/ey.png",
+      "output": "assets/img/ey.webp",
+      "width": 68,
+      "height": 68,
+      "originalBytes": 2042,
+      "optimizedBytes": 976,
+      "savedBytes": 1066,
+      "savingsPercent": 52.2
+    },
+    {
+      "source": "assets/img/favicon.png",
+      "output": "assets/img/favicon.webp",
+      "width": 46,
+      "height": 51,
+      "originalBytes": 3691,
+      "optimizedBytes": 1772,
+      "savedBytes": 1919,
+      "savingsPercent": 51.99
+    },
+    {
+      "source": "assets/img/federal.png",
+      "output": "assets/img/federal.webp",
+      "width": 208,
+      "height": 65,
+      "originalBytes": 5978,
+      "optimizedBytes": 4360,
+      "savedBytes": 1618,
+      "savingsPercent": 27.07
+    },
+    {
+      "source": "assets/img/footbg.jpg",
+      "output": "assets/img/footbg.webp",
+      "width": 2045,
+      "height": 1758,
+      "originalBytes": 31049,
+      "optimizedBytes": 16662,
+      "savedBytes": 14387,
+      "savingsPercent": 46.34
+    },
+    {
+      "source": "assets/img/girl.png",
+      "output": "assets/img/girl.webp",
+      "width": 1079,
+      "height": 681,
+      "originalBytes": 600678,
+      "optimizedBytes": 53902,
+      "savedBytes": 546776,
+      "savingsPercent": 91.03
+    },
+    {
+      "source": "assets/img/hdfc.png",
+      "output": "assets/img/hdfc.webp",
+      "width": 229,
+      "height": 39,
+      "originalBytes": 3119,
+      "optimizedBytes": 2152,
+      "savedBytes": 967,
+      "savingsPercent": 31
+    },
+    {
+      "source": "assets/img/icici.png",
+      "output": "assets/img/icici.webp",
+      "width": 214,
+      "height": 43,
+      "originalBytes": 4371,
+      "optimizedBytes": 3088,
+      "savedBytes": 1283,
+      "savingsPercent": 29.35
+    },
+    {
+      "source": "assets/img/immmertionbg.jpg",
+      "output": "assets/img/immmertionbg.webp",
+      "width": 1920,
+      "height": 1081,
+      "originalBytes": 165134,
+      "optimizedBytes": 107374,
+      "savedBytes": 57760,
+      "savingsPercent": 34.98
+    },
+    {
+      "source": "assets/img/itc.png",
+      "output": "assets/img/itc.webp",
+      "width": 87,
+      "height": 91,
+      "originalBytes": 3715,
+      "optimizedBytes": 2324,
+      "savedBytes": 1391,
+      "savingsPercent": 37.44
+    },
+    {
+      "source": "assets/img/kpmg.png",
+      "output": "assets/img/kpmg.webp",
+      "width": 133,
+      "height": 54,
+      "originalBytes": 3238,
+      "optimizedBytes": 2356,
+      "savedBytes": 882,
+      "savingsPercent": 27.24
+    },
+    {
+      "source": "assets/img/logo.png",
+      "output": "assets/img/logo.webp",
+      "width": 256,
+      "height": 106,
+      "originalBytes": 13299,
+      "optimizedBytes": 7122,
+      "savedBytes": 6177,
+      "savingsPercent": 46.45
+    },
+    {
+      "source": "assets/img/merit.png",
+      "output": "assets/img/merit.webp",
+      "width": 390,
+      "height": 433,
+      "originalBytes": 137340,
+      "optimizedBytes": 18834,
+      "savedBytes": 118506,
+      "savingsPercent": 86.29
+    },
+    {
+      "source": "assets/img/nestle.png",
+      "output": "assets/img/nestle.webp",
+      "width": 87,
+      "height": 90,
+      "originalBytes": 6599,
+      "optimizedBytes": 3914,
+      "savedBytes": 2685,
+      "savingsPercent": 40.69
+    },
+    {
+      "source": "assets/img/ni.png",
+      "output": "assets/img/ni.webp",
+      "width": 717,
+      "height": 678,
+      "originalBytes": 388385,
+      "optimizedBytes": 24802,
+      "savedBytes": 363583,
+      "savingsPercent": 93.61
+    },
+    {
+      "source": "assets/img/nidhi.png",
+      "output": "assets/img/nidhi.webp",
+      "width": 3147,
+      "height": 3532,
+      "originalBytes": 410998,
+      "optimizedBytes": 187238,
+      "savedBytes": 223760,
+      "savingsPercent": 54.44
+    },
+    {
+      "source": "assets/img/paru.png",
+      "output": "assets/img/paru.webp",
+      "width": 717,
+      "height": 678,
+      "originalBytes": 387905,
+      "optimizedBytes": 24018,
+      "savedBytes": 363887,
+      "savingsPercent": 93.81
+    },
+    {
+      "source": "assets/img/parul.png",
+      "output": "assets/img/parul.webp",
+      "width": 3147,
+      "height": 3531,
+      "originalBytes": 636392,
+      "optimizedBytes": 196474,
+      "savedBytes": 439918,
+      "savingsPercent": 69.13
+    },
+    {
+      "source": "assets/img/placement.png",
+      "output": "assets/img/placement.webp",
+      "width": 68,
+      "height": 802,
+      "originalBytes": 7179,
+      "optimizedBytes": 7594,
+      "savedBytes": -415,
+      "savingsPercent": -5.78
+    },
+    {
+      "source": "assets/img/pwc.png",
+      "output": "assets/img/pwc.webp",
+      "width": 128,
+      "height": 97,
+      "originalBytes": 2961,
+      "optimizedBytes": 1288,
+      "savedBytes": 1673,
+      "savingsPercent": 56.5
+    },
+    {
+      "source": "assets/img/students.jpg",
+      "output": "assets/img/students.webp",
+      "width": 704,
+      "height": 527,
+      "originalBytes": 66826,
+      "optimizedBytes": 57030,
+      "savedBytes": 9796,
+      "savingsPercent": 14.66
+    }
+  ],
+  "files": [
+    {
+      "type": "html",
+      "file": "index.html",
+      "originalBytes": 41613,
+      "optimizedBytes": 43540,
+      "minified": false,
+      "imageReferenceUpdates": 45,
+      "dimensionUpdates": 84,
+      "loadingUpdates": 116,
+      "scriptUpdates": 3,
+      "inlineStyleUpdates": 0
+    },
+    {
+      "type": "html",
+      "file": "assets/fonts/demo.html",
+      "originalBytes": 13757,
+      "optimizedBytes": 13570,
+      "minified": false,
+      "imageReferenceUpdates": 0,
+      "dimensionUpdates": 0,
+      "loadingUpdates": 0,
+      "scriptUpdates": 0,
+      "inlineStyleUpdates": 0
+    },
+    {
+      "type": "html",
+      "file": "assets/fonts2/demo.html",
+      "originalBytes": 8240,
+      "optimizedBytes": 8164,
+      "minified": false,
+      "imageReferenceUpdates": 0,
+      "dimensionUpdates": 0,
+      "loadingUpdates": 0,
+      "scriptUpdates": 0,
+      "inlineStyleUpdates": 0
+    },
+    {
+      "type": "css",
+      "file": "assets/css/responsive.css",
+      "originalBytes": 18657,
+      "optimizedBytes": 18657,
+      "minified": false,
+      "imageReferenceUpdates": 0
+    },
+    {
+      "type": "css",
+      "file": "assets/css/style.css",
+      "originalBytes": 26583,
+      "optimizedBytes": 26586,
+      "minified": false,
+      "imageReferenceUpdates": 3
+    },
+    {
+      "type": "css",
+      "file": "assets/fonts2/stylesheet.css",
+      "originalBytes": 446,
+      "optimizedBytes": 446,
+      "minified": false,
+      "imageReferenceUpdates": 0
+    },
+    {
+      "type": "css",
+      "file": "assets/fonts/stylesheet.css",
+      "originalBytes": 1078,
+      "optimizedBytes": 1078,
+      "minified": false,
+      "imageReferenceUpdates": 0
+    },
+    {
+      "type": "js",
+      "file": "assets/js/logic.js",
+      "originalBytes": 5375,
+      "optimizedBytes": 5375,
+      "minified": false,
+      "imageReferenceUpdates": 0
+    }
+  ],
+  "warnings": []
+}
