@@ -14,7 +14,9 @@
   const progressFill = document.getElementById("progressFill");
   const serverChip = document.getElementById("serverChip");
   const imagesConverted = document.getElementById("imagesConverted");
+  const imagesResized = document.getElementById("imagesResized");
   const imageSavings = document.getElementById("imageSavings");
+  const unusedImagesRemoved = document.getElementById("unusedImagesRemoved");
   const codeFiles = document.getElementById("codeFiles");
   const zipSize = document.getElementById("zipSize");
   const downloadLink = document.getElementById("downloadLink");
@@ -128,25 +130,33 @@
     warnings.hidden = false;
   }
 
+  function appendCell(row, value) {
+    const cell = document.createElement("td");
+    cell.textContent = value;
+    row.appendChild(cell);
+  }
+
   function renderImages(report) {
     imageRows.innerHTML = "";
 
     if (!report.images || report.images.length === 0) {
-      imageRows.innerHTML = "<tr class=\"empty-row\"><td colspan=\"5\">No images were found in this ZIP.</td></tr>";
+      imageRows.innerHTML = "<tr class=\"empty-row\"><td colspan=\"6\">No images were found in this ZIP.</td></tr>";
       return;
     }
 
     for (const image of report.images) {
       const row = document.createElement("tr");
       const savedLabel = `${formatBytes(image.savedBytes)} (${image.savingsPercent}%)`;
+      const sizeLabel = image.width && image.height
+        ? `${image.width} x ${image.height}${image.resized ? " (resized)" : ""}`
+        : "-";
 
-      row.innerHTML = [
-        `<td>${image.source}</td>`,
-        `<td>${image.output}</td>`,
-        `<td>${formatBytes(image.originalBytes)}</td>`,
-        `<td>${formatBytes(image.optimizedBytes)}</td>`,
-        `<td>${savedLabel}</td>`
-      ].join("");
+      appendCell(row, image.source);
+      appendCell(row, image.output);
+      appendCell(row, sizeLabel);
+      appendCell(row, formatBytes(image.originalBytes));
+      appendCell(row, formatBytes(image.optimizedBytes));
+      appendCell(row, savedLabel);
 
       imageRows.appendChild(row);
     }
@@ -158,11 +168,13 @@
     const optimizedCodeFiles = summary.htmlFilesOptimized + summary.cssFilesOptimized + summary.jsFilesOptimized;
 
     imagesConverted.textContent = String(summary.imagesConverted);
+    imagesResized.textContent = String(summary.imagesResized || 0);
     imageSavings.textContent = formatBytes(summary.imageBytesSaved);
+    unusedImagesRemoved.textContent = String(summary.unusedImagesRemoved || 0);
     codeFiles.textContent = String(optimizedCodeFiles);
     zipSize.textContent = formatBytes(summary.zippedBytes);
 
-    reportSubtitle.textContent = `${summary.htmlFilesOptimized} HTML, ${summary.cssFilesOptimized} CSS, and ${summary.jsFilesOptimized} JS files optimized.`;
+    reportSubtitle.textContent = `${summary.htmlFilesOptimized} HTML, ${summary.cssFilesOptimized} CSS, and ${summary.jsFilesOptimized} JS files optimized. LCP/FCP/TTFB hints added: ${(summary.lcpHintsAdded || 0) + (summary.fcpHintsAdded || 0) + (summary.ttfbHintsAdded || 0)}.`;
 
     renderImages(report);
     renderWarnings(report);

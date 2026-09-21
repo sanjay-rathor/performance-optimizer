@@ -6,8 +6,13 @@ Node.js tool for optimizing uploaded landing page ZIP files.
 
 - Extracts a ZIP containing HTML, CSS, JS, and image assets.
 - Converts `.jpg`, `.jpeg`, and `.png` images to `.webp` using `sharp`.
+- Resizes images wider than 2000px down to 1920px wide while keeping height proportional.
 - Rewrites image references in HTML, CSS, and simple static JS strings.
 - Adds image `width`, `height`, `decoding`, `loading`, and first-image `fetchpriority` hints where safe.
+- Removes unused image files after scanning optimized HTML, CSS, JS, and other text assets for references.
+- Adds LCP helpers such as hero image preload, `loading="eager"`, and `fetchpriority="high"`.
+- Adds FCP helpers such as external-origin preconnect hints and `font-display: swap` for `@font-face`.
+- Adds deploy-ready `_headers` and `.htaccess` performance hints for static caching/compression where supported.
 - Minifies HTML, CSS, and JS.
 - Removes original JPG/PNG files after WebP conversion.
 - Adds `lp-optimizer-report.json` inside the optimized ZIP.
@@ -51,4 +56,4 @@ If Netlify shows `Unexpected server response (400)` after selecting a ZIP, the m
 
 ## Notes
 
-This first version uses safe automated optimization. It does not remove unused CSS by default because that can break landing pages that use dynamic classes, third-party widgets, sliders, or A/B testing scripts.
+This version uses safe automated optimization. It does not remove unused CSS by default because that can break landing pages that use dynamic classes, third-party widgets, sliders, or A/B testing scripts. TTFB depends heavily on the deployment host, server location, CDN, and cache configuration; the generated `_headers` and `.htaccess` files provide deploy-ready hints, but the host must support them.

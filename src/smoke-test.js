@@ -34,12 +34,21 @@ async function main() {
 
   await sharp({
     create: {
-      width: 480,
-      height: 260,
+      width: 2400,
+      height: 1200,
       channels: 3,
       background: "#7fd957"
     }
   }).png().toFile(path.join(sourceDir, "assets", "images", "hero.png"));
+
+  await sharp({
+    create: {
+      width: 120,
+      height: 80,
+      channels: 3,
+      background: "#ff7ab6"
+    }
+  }).png().toFile(path.join(sourceDir, "assets", "images", "unused.png"));
 
   await fs.writeFile(path.join(sourceDir, "index.html"), [
     "<!doctype html>",
@@ -54,7 +63,7 @@ async function main() {
     "</html>"
   ].join(""));
 
-  await fs.writeFile(path.join(sourceDir, "assets", "css", "style.css"), ".hero{background:url('../images/hero.png'); color: #111; }");
+  await fs.writeFile(path.join(sourceDir, "assets", "css", "style.css"), "@font-face{font-family:Demo;src:url('../fonts/demo.woff2')}.hero{background:url('../images/hero.png');color:#111}");
   await fs.writeFile(path.join(sourceDir, "assets", "js", "app.js"), "const hero='assets/images/hero.png'; console.log(hero);");
   await zipDirectory(sourceDir, inputZip);
 
@@ -69,20 +78,59 @@ async function main() {
     throw new Error("Smoke test failed: output ZIP was not created.");
   }
 
-  if (result.report.summary.imagesConverted !== 1) {
-    throw new Error("Smoke test failed: image was not converted.");
+  if (result.report.summary.imagesConverted !== 2) {
+    throw new Error("Smoke test failed: images were not converted.");
+  }
+
+  if (result.report.summary.imagesResized !== 1) {
+    throw new Error("Smoke test failed: oversized image was not resized.");
+  }
+
+  if (result.report.summary.unusedImagesRemoved !== 1) {
+    throw new Error("Smoke test failed: unused image was not removed.");
+  }
+
+  if (result.report.summary.lcpHintsAdded === 0) {
+    throw new Error("Smoke test failed: LCP hints were not added.");
+  }
+
+  if (result.report.summary.fcpHintsAdded === 0) {
+    throw new Error("Smoke test failed: FCP hints were not added.");
+  }
+
+  if (result.report.summary.ttfbHintsAdded === 0) {
+    throw new Error("Smoke test failed: TTFB deployment hints were not added.");
   }
 
   const optimized = await unzipper.Open.file(outputZip);
   const indexEntry = optimized.files.find((file) => file.path === "index.html");
   const optimizedHtml = (await indexEntry.buffer()).toString("utf8");
+  const optimizedPaths = optimized.files.map((file) => file.path);
 
   if (!/data-lazy="assets\/images\/hero\.webp"/.test(optimizedHtml)) {
     throw new Error("Smoke test failed: lazy slider image was not rewritten to WebP.");
   }
 
-  if (!/width="480"/.test(optimizedHtml) || !/height="260"/.test(optimizedHtml)) {
-    throw new Error("Smoke test failed: lazy slider image dimensions were not added.");
+  if (!/width="1920"/.test(optimizedHtml) || !/height="960"/.test(optimizedHtml)) {
+    throw new Error("Smoke test failed: resized lazy slider image dimensions were not added.");
+  }
+
+  const heroReport = result.report.images.find((image) => image.source === "assets/images/hero.png");
+
+  if (!heroReport || !heroReport.resized || heroReport.width !== 1920 || heroReport.height !== 960) {
+    throw new Error("Smoke test failed: resized image was not reported correctly.");
+  }
+
+  if (!/fetchpriority="high"/.test(optimizedHtml) || !/rel="preload"/.test(optimizedHtml)) {
+    throw new Error("Smoke test failed: LCP preload/high priority hints were not added.");
+  }
+
+  if (optimizedPaths.includes("assets/images/unused.webp")) {
+    throw new Error("Smoke test failed: unused WebP image remained in the output ZIP.");
+  }
+
+  if (!optimizedPaths.includes("_headers") || !optimizedPaths.includes(".htaccess")) {
+    throw new Error("Smoke test failed: performance header files were not included.");
   }
 
   console.log("Smoke test passed.");

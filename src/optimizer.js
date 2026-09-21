@@ -15,6 +15,26 @@ const unzipper = require("unzipper");
 sharp.cache(false);
 
 const IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png"]);
+const OUTPUT_IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".svg", ".ico"]);
+const TEXT_REFERENCE_EXTENSIONS = new Set([
+  ".html",
+  ".htm",
+  ".css",
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".json",
+  ".xml",
+  ".txt",
+  ".php",
+  ".asp",
+  ".aspx",
+  ".jsx",
+  ".ts",
+  ".tsx",
+  ".vue",
+  ".svelte"
+]);
 const IGNORE_GLOBS = ["**/node_modules/**", "**/.git/**", "**/__MACOSX/**"];
 const RETRYABLE_REMOVE_ERRORS = new Set(["EBUSY", "ENOTEMPTY", "EPERM"]);
 const HTML_IMAGE_REFERENCE_ATTRIBUTES = [
@@ -43,6 +63,8 @@ const DEFAULT_OPTIONS = {
   minifyCss: true,
   minifyJs: true
 };
+const IMAGE_RESIZE_TRIGGER_WIDTH = 2000;
+const IMAGE_RESIZE_TARGET_WIDTH = 1920;
 
 function toPosix(filePath) {
   return filePath.replace(/\\/g, "/");
@@ -66,6 +88,112 @@ function normalizeOptions(options = {}) {
     minifyCss: options.minifyCss !== false,
     minifyJs: options.minifyJs !== false
   };
+}
+
+function getImageArea(image) {
+  return Number(image && image.width || 0) * Number(image && image.height || 0);
+}
+
+function getExternalOrigin(value) {
+  if (!value || !/^https?:\/\//i.test(value)) {
+    return null;
+  }
+
+  try {
+    return new URL(value).origin;
+  } catch (_error) {
+    return null;
+  }
+}
+
+function getHead($) {
+  let head = $("head").first();
+
+  if (head.length) {
+    return head;
+  }
+
+  if ($("html").length) {
+    $("html").prepend("<head></head>");
+    return $("head").first();
+  }
+
+  $.root().prepend("<head></head>");
+  return $("head").first();
+}
+
+function addPreconnectHints($, origins) {
+  const head = getHead($);
+  let added = 0;
+
+  for (const origin of origins.slice(0, 4)) {
+    const existing = $(`link[rel="preconnect"][href="${origin}"]`);
+
+    if (existing.length) {
+      continue;
+    }
+
+    const link = $("<link>");
+    link.attr("rel", "preconnect");
+    link.attr("href", origin);
+    link.attr("crossorigin", "");
+    head.append(link);
+    added += 1;
+  }
+
+  return added;
+}
+
+function addLcpPreload($, reference) {
+  if (!reference || isExternalReference(reference) || /^(?:data:|#)/i.test(reference)) {
+    return 0;
+  }
+
+  const href = splitReference(reference).pathPart;
+  const existing = $(`link[rel="preload"][as="image"][href="${href}"]`);
+
+  if (existing.length) {
+    return 0;
+  }
+
+  const link = $("<link>");
+  link.attr("rel", "preload");
+  link.attr("as", "image");
+  link.attr("href", href);
+  link.attr("fetchpriority", "high");
+  getHead($).prepend(link);
+
+  return 1;
+}
+
+function chooseLcpCandidate(candidates) {
+  const visibleCandidates = candidates
+    .filter((candidate) => candidate.image && candidate.reference)
+    .slice(0, 8);
+
+  if (!visibleCandidates.length) {
+    return null;
+  }
+
+  return visibleCandidates
+    .sort((a, b) => {
+      const areaDifference = getImageArea(b.matchedImage) - getImageArea(a.matchedImage);
+      return areaDifference || a.index - b.index;
+    })[0];
+}
+
+function addFontDisplaySwap(css) {
+  let updates = 0;
+  const value = css.replace(/@font-face\s*{[^}]*}/gi, (block) => {
+    if (/font-display\s*:/i.test(block)) {
+      return block;
+    }
+
+    updates += 1;
+    return block.replace(/}\s*$/, "font-display: swap; }");
+  });
+
+  return { value, updates };
 }
 
 function sleep(ms) {
@@ -192,6 +320,7 @@ function rewriteReference(reference, ownerRelPath, imageMap) {
 function rewriteSrcset(srcset, ownerRelPath, imageMap) {
   let changed = false;
   let matchedImage = null;
+  let matchedReference = null;
 
   const value = srcset
     .split(",")
@@ -208,6 +337,7 @@ function rewriteSrcset(srcset, ownerRelPath, imageMap) {
       if (rewritten.changed) {
         changed = true;
         matchedImage = matchedImage || rewritten.image;
+        matchedReference = matchedReference || rewritten.value;
         parts[0] = rewritten.value;
       }
 
@@ -215,7 +345,12 @@ function rewriteSrcset(srcset, ownerRelPath, imageMap) {
     })
     .join(", ");
 
-  return { changed, value, image: matchedImage };
+  return {
+    changed,
+    value,
+    image: matchedImage,
+    reference: matchedReference
+  };
 }
 
 function rewriteCssUrls(css, ownerRelPath, imageMap) {
@@ -261,7 +396,8 @@ function rewriteHtmlReferenceAttribute(item, attr, ownerRelPath, imageMap) {
   if (!value) {
     return {
       changed: false,
-      image: null
+      image: null,
+      value
     };
   }
 
@@ -272,13 +408,15 @@ function rewriteHtmlReferenceAttribute(item, attr, ownerRelPath, imageMap) {
       item.attr(attr, rewritten.value);
       return {
         changed: true,
-        image: null
+        image: null,
+        value: rewritten.value
       };
     }
 
     return {
       changed: false,
-      image: null
+      image: null,
+      value
     };
   }
 
@@ -287,7 +425,8 @@ function rewriteHtmlReferenceAttribute(item, attr, ownerRelPath, imageMap) {
   if (!rewritten.changed) {
     return {
       changed: false,
-      image: null
+      image: null,
+      value
     };
   }
 
@@ -295,7 +434,8 @@ function rewriteHtmlReferenceAttribute(item, attr, ownerRelPath, imageMap) {
 
   return {
     changed: true,
-    image: rewritten.image
+    image: rewritten.image,
+    value: rewritten.value
   };
 }
 
@@ -396,9 +536,18 @@ async function convertImages(rootDir, report, webpQuality) {
       const originalStat = await fs.stat(sourceAbsPath);
       const metadata = await sharp(sourceAbsPath).metadata();
 
+      const shouldResize = Number(metadata.width || 0) > IMAGE_RESIZE_TRIGGER_WIDTH;
+      let imagePipeline = sharp(sourceAbsPath).rotate();
+
+      if (shouldResize) {
+        imagePipeline = imagePipeline.resize({
+          width: IMAGE_RESIZE_TARGET_WIDTH,
+          withoutEnlargement: true
+        });
+      }
+
       await fs.ensureDir(path.dirname(webpAbsPath));
-      await sharp(sourceAbsPath)
-        .rotate()
+      const outputInfo = await imagePipeline
         .webp({
           quality: webpQuality,
           effort: 5,
@@ -410,8 +559,11 @@ async function convertImages(rootDir, report, webpQuality) {
       const imageResult = {
         source: sourceRelPath,
         output: webpRelPath,
-        width: metadata.width || null,
-        height: metadata.height || null,
+        originalWidth: metadata.width || null,
+        originalHeight: metadata.height || null,
+        width: outputInfo.width || metadata.width || null,
+        height: outputInfo.height || metadata.height || null,
+        resized: shouldResize,
         originalBytes: originalStat.size,
         optimizedBytes: webpStat.size,
         savedBytes: originalStat.size - webpStat.size,
@@ -427,6 +579,9 @@ async function convertImages(rootDir, report, webpQuality) {
 
       report.images.push(imageResult);
       report.summary.imagesConverted += 1;
+      if (shouldResize) {
+        report.summary.imagesResized += 1;
+      }
       report.summary.originalImageBytes += originalStat.size;
       report.summary.optimizedImageBytes += webpStat.size;
     } catch (error) {
@@ -460,19 +615,25 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
     let imageReferenceUpdates = 0;
     let dimensionUpdates = 0;
     let loadingUpdates = 0;
+    let lcpHintUpdates = 0;
+    let fcpHintUpdates = 0;
     let scriptUpdates = 0;
     let inlineStyleUpdates = 0;
     let imageIndex = 0;
+    const imageElements = [];
+    const lcpCandidates = [];
 
     $("img").each((_index, element) => {
       const image = $(element);
       let matchedImage = null;
+      let matchedReference = null;
 
       for (const attr of HTML_IMAGE_REFERENCE_ATTRIBUTES) {
         const rewritten = rewriteHtmlReferenceAttribute(image, attr, fileRelPath, imageMap);
 
         if (rewritten.changed) {
           matchedImage = matchedImage || rewritten.image;
+          matchedReference = matchedReference || rewritten.value;
           imageReferenceUpdates += 1;
         }
       }
@@ -489,6 +650,7 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
         if (rewrittenSrcset.changed) {
           image.attr(attr, rewrittenSrcset.value);
           matchedImage = matchedImage || rewrittenSrcset.image;
+          matchedReference = matchedReference || rewrittenSrcset.reference;
           imageReferenceUpdates += 1;
         }
       }
@@ -505,23 +667,60 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
         }
       }
 
+      const imageInfo = {
+        image,
+        index: imageIndex,
+        matchedImage,
+        reference: matchedReference
+      };
+
+      imageElements.push(imageInfo);
+
+      if (matchedImage && matchedReference) {
+        lcpCandidates.push(imageInfo);
+      }
+
+      imageIndex += 1;
+    });
+
+    const lcpCandidate = chooseLcpCandidate(lcpCandidates);
+
+    for (const imageInfo of imageElements) {
+      const image = imageInfo.image;
+
       if (!image.attr("decoding")) {
         image.attr("decoding", "async");
         loadingUpdates += 1;
       }
 
-      if (imageIndex > 0 && !image.attr("loading")) {
+      if (imageInfo === lcpCandidate) {
+        if (image.attr("loading") !== "eager") {
+          image.attr("loading", "eager");
+          lcpHintUpdates += 1;
+        }
+
+        if (image.attr("fetchpriority") !== "high") {
+          image.attr("fetchpriority", "high");
+          lcpHintUpdates += 1;
+        }
+
+        if (!image.attr("src") && imageInfo.reference && !isExternalReference(imageInfo.reference)) {
+          image.attr("src", imageInfo.reference);
+          lcpHintUpdates += 1;
+        }
+
+        continue;
+      }
+
+      if (!image.attr("loading")) {
         image.attr("loading", "lazy");
         loadingUpdates += 1;
       }
+    }
 
-      if (imageIndex === 0 && !image.attr("loading") && !image.attr("fetchpriority")) {
-        image.attr("fetchpriority", "high");
-        loadingUpdates += 1;
-      }
-
-      imageIndex += 1;
-    });
+    if (lcpCandidate) {
+      lcpHintUpdates += addLcpPreload($, lcpCandidate.reference);
+    }
 
     $("[srcset], [data-srcset], [data-lazy-srcset]").each((_index, element) => {
       const item = $(element);
@@ -576,10 +775,12 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
       const item = $(element);
       const style = item.html();
       const rewritten = rewriteCssUrls(style, fileRelPath, imageMap);
+      const fontDisplay = addFontDisplaySwap(rewritten.value);
 
-      if (rewritten.changedCount > 0) {
-        item.text(rewritten.value);
+      if (rewritten.changedCount > 0 || fontDisplay.updates > 0) {
+        item.text(fontDisplay.value);
         inlineStyleUpdates += rewritten.changedCount;
+        fcpHintUpdates += fontDisplay.updates;
       }
     });
 
@@ -592,6 +793,19 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
         scriptUpdates += 1;
       }
     });
+
+    const externalOrigins = new Set();
+
+    $("link[href], script[src], img[src]").each((_index, element) => {
+      const item = $(element);
+      const origin = getExternalOrigin(item.attr("href") || item.attr("src"));
+
+      if (origin) {
+        externalOrigins.add(origin);
+      }
+    });
+
+    fcpHintUpdates += addPreconnectHints($, Array.from(externalOrigins));
 
     const processedHtml = $.html();
     const outputHtml = options.minifyHtml
@@ -621,11 +835,15 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
       imageReferenceUpdates,
       dimensionUpdates,
       loadingUpdates,
+      lcpHintUpdates,
+      fcpHintUpdates,
       scriptUpdates,
       inlineStyleUpdates
     });
 
     report.summary.htmlFilesOptimized += 1;
+    report.summary.lcpHintsAdded += lcpHintUpdates;
+    report.summary.fcpHintsAdded += fcpHintUpdates;
   }
 }
 
@@ -637,14 +855,15 @@ async function optimizeCssFiles(rootDir, imageMap, report, options) {
     const absPath = path.join(rootDir, fileRelPath);
     const before = await fs.readFile(absPath, "utf8");
     const rewritten = rewriteCssUrls(before, fileRelPath, imageMap);
-    let outputCss = rewritten.value;
+    const fontDisplay = addFontDisplaySwap(rewritten.value);
+    let outputCss = fontDisplay.value;
 
     if (options.minifyCss) {
       const minified = new CleanCSS({
         level: 1,
         rebase: false,
         returnPromise: false
-      }).minify(rewritten.value);
+      }).minify(outputCss);
 
       if (minified.errors.length) {
         report.warnings.push({
@@ -675,10 +894,12 @@ async function optimizeCssFiles(rootDir, imageMap, report, options) {
       originalBytes: Buffer.byteLength(before),
       optimizedBytes: afterStat.size,
       minified: options.minifyCss,
-      imageReferenceUpdates: rewritten.changedCount
+      imageReferenceUpdates: rewritten.changedCount,
+      fcpHintUpdates: fontDisplay.updates
     });
 
     report.summary.cssFilesOptimized += 1;
+    report.summary.fcpHintsAdded += fontDisplay.updates;
   }
 }
 
@@ -752,6 +973,211 @@ async function removeOriginalImages(rootDir, imageMap, report) {
   }
 }
 
+async function buildReferenceCorpus(rootDir) {
+  const textFiles = await listProjectFiles(rootDir, ["**/*"]);
+  const chunks = [];
+
+  for (const fileRel of textFiles) {
+    const extension = path.extname(fileRel).toLowerCase();
+
+    if (!TEXT_REFERENCE_EXTENSIONS.has(extension)) {
+      continue;
+    }
+
+    const absPath = path.join(rootDir, fileRel);
+    const stat = await fs.stat(absPath).catch(() => null);
+
+    if (!stat || stat.size > 5 * 1024 * 1024) {
+      continue;
+    }
+
+    chunks.push((await fs.readFile(absPath, "utf8")).toLowerCase());
+  }
+
+  return chunks.join("\n");
+}
+
+function isImageReferencedInCorpus(imageRelPath, corpus) {
+  const normalizedPath = normalizeRelative(imageRelPath).toLowerCase();
+  const basename = path.posix.basename(normalizedPath);
+  const stem = path.posix.basename(normalizedPath, path.posix.extname(normalizedPath));
+  const encodedPath = encodeURI(normalizedPath).toLowerCase();
+  const encodedBasename = encodeURIComponent(basename).toLowerCase();
+  const checks = [
+    normalizedPath,
+    `/${normalizedPath}`,
+    `./${normalizedPath}`,
+    encodedPath,
+    basename,
+    encodedBasename
+  ];
+
+  if (stem.length >= 6) {
+    checks.push(stem);
+  }
+
+  return checks.some((value) => value && corpus.includes(value));
+}
+
+async function removeEmptyDirectories(rootDir) {
+  const directories = await fg(["**/*"], {
+    cwd: rootDir,
+    dot: true,
+    onlyDirectories: true,
+    ignore: IGNORE_GLOBS
+  });
+
+  for (const directory of directories.sort((a, b) => b.length - a.length)) {
+    const absPath = path.join(rootDir, directory);
+    const children = await fs.readdir(absPath).catch(() => []);
+
+    if (!children.length) {
+      await fs.remove(absPath).catch(() => {});
+    }
+  }
+}
+
+async function removeUnusedImages(rootDir, report) {
+  const imageFiles = await listProjectFiles(rootDir, [
+    "**/*.jpg",
+    "**/*.jpeg",
+    "**/*.png",
+    "**/*.webp",
+    "**/*.avif",
+    "**/*.gif",
+    "**/*.svg",
+    "**/*.ico"
+  ]);
+  const corpus = await buildReferenceCorpus(rootDir);
+
+  for (const imageRel of imageFiles) {
+    const normalizedPath = normalizeRelative(imageRel);
+    const extension = path.extname(normalizedPath).toLowerCase();
+
+    if (!OUTPUT_IMAGE_EXTENSIONS.has(extension)) {
+      continue;
+    }
+
+    report.summary.unusedImagesChecked += 1;
+
+    if (isImageReferencedInCorpus(normalizedPath, corpus)) {
+      continue;
+    }
+
+    const absPath = path.join(rootDir, normalizedPath);
+    const stat = await fs.stat(absPath).catch(() => null);
+
+    if (!stat) {
+      continue;
+    }
+
+    try {
+      await removeFileWithRetries(absPath);
+      report.summary.unusedImagesRemoved += 1;
+      report.summary.unusedImageBytesRemoved += stat.size;
+      report.unusedImages.push({
+        file: normalizedPath,
+        bytesRemoved: stat.size
+      });
+    } catch (error) {
+      report.warnings.push({
+        type: "unused-image-cleanup",
+        file: normalizedPath,
+        message: `Image appeared unused, but could not be removed: ${error.message}`
+      });
+    }
+  }
+
+  await removeEmptyDirectories(rootDir);
+}
+
+async function writePerformanceServerHints(rootDir, report) {
+  const headersPath = path.join(rootDir, "_headers");
+  const htaccessPath = path.join(rootDir, ".htaccess");
+  const headersMarker = "# LP Optimizer performance headers";
+  const headersContent = `${headersMarker}
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+/*.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/*.css
+  Cache-Control: public, max-age=31536000, immutable
+
+/*.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/*.webp
+  Cache-Control: public, max-age=31536000, immutable
+`;
+  const htaccessMarker = "# LP Optimizer performance headers";
+  const htaccessContent = `${htaccessMarker}
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/json image/svg+xml
+</IfModule>
+
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/html "access plus 0 seconds"
+  ExpiresByType text/css "access plus 1 year"
+  ExpiresByType application/javascript "access plus 1 year"
+  ExpiresByType image/webp "access plus 1 year"
+  ExpiresByType image/svg+xml "access plus 1 year"
+  ExpiresByType image/png "access plus 1 year"
+  ExpiresByType image/jpeg "access plus 1 year"
+</IfModule>
+
+<IfModule mod_headers.c>
+  <FilesMatch "\\.(css|js|webp|avif|gif|png|jpe?g|svg|ico|woff2?)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  <FilesMatch "\\.(html|htm)$">
+    Header set Cache-Control "public, max-age=0, must-revalidate"
+  </FilesMatch>
+</IfModule>
+`;
+
+  let added = 0;
+
+  if (!await fs.pathExists(headersPath)) {
+    await fs.writeFile(headersPath, headersContent, "utf8");
+    added += 1;
+  } else {
+    const existing = await fs.readFile(headersPath, "utf8").catch(() => "");
+
+    if (!existing.includes(headersMarker)) {
+      await fs.appendFile(headersPath, `\n${headersContent}`, "utf8");
+      added += 1;
+    }
+  }
+
+  if (!await fs.pathExists(htaccessPath)) {
+    await fs.writeFile(htaccessPath, htaccessContent, "utf8");
+    added += 1;
+  } else {
+    const existing = await fs.readFile(htaccessPath, "utf8").catch(() => "");
+
+    if (!existing.includes(htaccessMarker)) {
+      await fs.appendFile(htaccessPath, `\n${htaccessContent}`, "utf8");
+      added += 1;
+    }
+  }
+
+  report.summary.ttfbHintsAdded += added;
+
+  if (added > 0) {
+    report.performance.push({
+      type: "ttfb",
+      message: "Added static hosting cache/compression header files. First-byte time still depends on the deployed host, CDN, and server location."
+    });
+  }
+}
+
 function createReport(webpQuality, options) {
   return {
     generatedAt: new Date().toISOString(),
@@ -761,6 +1187,7 @@ function createReport(webpQuality, options) {
     summary: {
       imagesFound: 0,
       imagesConverted: 0,
+      imagesResized: 0,
       originalImagesRemoved: 0,
       originalImageBytes: 0,
       optimizedImageBytes: 0,
@@ -768,11 +1195,19 @@ function createReport(webpQuality, options) {
       originalProjectBytes: 0,
       optimizedProjectBytes: 0,
       zippedBytes: 0,
+      unusedImagesChecked: 0,
+      unusedImagesRemoved: 0,
+      unusedImageBytesRemoved: 0,
+      lcpHintsAdded: 0,
+      fcpHintsAdded: 0,
+      ttfbHintsAdded: 0,
       htmlFilesOptimized: 0,
       cssFilesOptimized: 0,
       jsFilesOptimized: 0
     },
     images: [],
+    unusedImages: [],
+    performance: [],
     files: [],
     warnings: []
   };
@@ -796,6 +1231,8 @@ async function optimizeZip({ inputZip, workDir, outputZip, webpQuality = 78, opt
   await optimizeCssFiles(sourceDir, imageMap, report, safeOptions);
   await optimizeJsFiles(sourceDir, imageMap, report, safeOptions);
   await removeOriginalImages(sourceDir, imageMap, report);
+  await removeUnusedImages(sourceDir, report);
+  await writePerformanceServerHints(sourceDir, report);
 
   report.summary.optimizedProjectBytes = await getDirSize(sourceDir);
   await fs.writeJson(path.join(sourceDir, "lp-optimizer-report.json"), report, { spaces: 2 });
