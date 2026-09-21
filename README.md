@@ -6,6 +6,7 @@ Node.js tool for optimizing uploaded landing page ZIP files.
 
 - Extracts a ZIP containing HTML, CSS, JS, and image assets.
 - Converts `.jpg`, `.jpeg`, and `.png` images to `.webp` using `sharp`.
+- Recompresses existing `.webp` images when it can reduce file size or when resizing is needed.
 - Resizes images wider than 2000px down to 1920px wide while keeping height proportional.
 - Rewrites image references in HTML, CSS, and simple static JS strings.
 - Adds image `width`, `height`, `decoding`, `loading`, and first-image `fetchpriority` hints where safe.

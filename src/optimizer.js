@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const path = require("path");
 const { createReadStream, createWriteStream } = require("fs");
 const { pipeline } = require("stream/promises");
@@ -14,7 +15,8 @@ const unzipper = require("unzipper");
 
 sharp.cache(false);
 
-const IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png"]);
+const IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
+const IMAGE_GLOBS = Array.from(IMAGE_EXTENSIONS, (extension) => `**/*${extension}`);
 const OUTPUT_IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".svg", ".ico"]);
 const TEXT_REFERENCE_EXTENSIONS = new Set([
   ".html",
@@ -88,6 +90,13 @@ function normalizeOptions(options = {}) {
     minifyCss: options.minifyCss !== false,
     minifyJs: options.minifyJs !== false
   };
+}
+
+function getTemporaryWebpPath(webpAbsPath) {
+  return path.join(
+    path.dirname(webpAbsPath),
+    `.${path.basename(webpAbsPath)}.${crypto.randomUUID()}.tmp.webp`
+  );
 }
 
 function getImageArea(image) {
@@ -522,15 +531,20 @@ async function listProjectFiles(rootDir, patterns) {
 }
 
 async function convertImages(rootDir, report, webpQuality) {
-  const imageFiles = await listProjectFiles(rootDir, ["**/*.jpg", "**/*.jpeg", "**/*.png"]);
+  const imageFiles = await listProjectFiles(rootDir, IMAGE_GLOBS);
   const imageMap = new Map();
 
   for (const imageRel of imageFiles) {
     const sourceRelPath = normalizeRelative(imageRel);
     const sourceAbsPath = path.join(rootDir, sourceRelPath);
+    const sourceExtension = path.extname(sourceRelPath).toLowerCase();
+    const isWebpSource = sourceExtension === ".webp";
     const parsed = path.posix.parse(sourceRelPath);
-    const webpRelPath = normalizeRelative(path.posix.join(parsed.dir, `${parsed.name}.webp`));
+    const webpRelPath = isWebpSource
+      ? sourceRelPath
+      : normalizeRelative(path.posix.join(parsed.dir, `${parsed.name}.webp`));
     const webpAbsPath = path.join(rootDir, webpRelPath);
+    const outputAbsPath = getTemporaryWebpPath(webpAbsPath);
 
     try {
       const originalStat = await fs.stat(sourceAbsPath);
@@ -546,23 +560,35 @@ async function convertImages(rootDir, report, webpQuality) {
         });
       }
 
-      await fs.ensureDir(path.dirname(webpAbsPath));
+      await fs.ensureDir(path.dirname(outputAbsPath));
       const outputInfo = await imagePipeline
         .webp({
           quality: webpQuality,
           effort: 5,
           smartSubsample: true
         })
-        .toFile(webpAbsPath);
+        .toFile(outputAbsPath);
 
-      const webpStat = await fs.stat(webpAbsPath);
+      const outputStat = await fs.stat(outputAbsPath);
+      const shouldUseOutput = !isWebpSource || shouldResize || outputStat.size < originalStat.size;
+
+      if (shouldUseOutput) {
+        await fs.move(outputAbsPath, webpAbsPath, { overwrite: true });
+      } else {
+        await fs.remove(outputAbsPath);
+      }
+
+      const webpStat = shouldUseOutput ? await fs.stat(webpAbsPath) : originalStat;
       const imageResult = {
         source: sourceRelPath,
         output: webpRelPath,
+        sourceFormat: sourceExtension.replace(/^\./, ""),
+        converted: !isWebpSource,
+        webpOptimized: isWebpSource && shouldUseOutput,
         originalWidth: metadata.width || null,
         originalHeight: metadata.height || null,
-        width: outputInfo.width || metadata.width || null,
-        height: outputInfo.height || metadata.height || null,
+        width: shouldUseOutput ? outputInfo.width || metadata.width || null : metadata.width || null,
+        height: shouldUseOutput ? outputInfo.height || metadata.height || null : metadata.height || null,
         resized: shouldResize,
         originalBytes: originalStat.size,
         optimizedBytes: webpStat.size,
@@ -578,7 +604,14 @@ async function convertImages(rootDir, report, webpQuality) {
       });
 
       report.images.push(imageResult);
-      report.summary.imagesConverted += 1;
+      if (isWebpSource) {
+        report.summary.webpImagesChecked += 1;
+        if (shouldUseOutput) {
+          report.summary.webpImagesOptimized += 1;
+        }
+      } else {
+        report.summary.imagesConverted += 1;
+      }
       if (shouldResize) {
         report.summary.imagesResized += 1;
       }
@@ -590,6 +623,7 @@ async function convertImages(rootDir, report, webpQuality) {
         file: sourceRelPath,
         message: error.message
       });
+      await fs.remove(outputAbsPath).catch(() => {});
     }
   }
 
@@ -1187,6 +1221,8 @@ function createReport(webpQuality, options) {
     summary: {
       imagesFound: 0,
       imagesConverted: 0,
+      webpImagesChecked: 0,
+      webpImagesOptimized: 0,
       imagesResized: 0,
       originalImagesRemoved: 0,
       originalImageBytes: 0,

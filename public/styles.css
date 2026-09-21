@@ -12,7 +12,7 @@
   --blue: #6b9dff;
   --blue-rgb: 107, 157, 255;
   --danger: #ff8f8f;
-  --max-width: 1420px;
+  --max-width: 1800px;
 }
 
 * {
@@ -91,7 +91,7 @@ svg {
 .app-shell {
   display: grid;
   gap: 22px;
-  width: min(var(--max-width), calc(100% - 48px));
+  width: min(var(--max-width), calc(100% - 64px));
   min-height: 100vh;
   min-height: 100dvh;
   margin: 0 auto;
@@ -255,7 +255,7 @@ h3 {
 .workspace {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.75fr);
+  grid-template-columns: minmax(0, 1.65fr) minmax(360px, 0.8fr);
   gap: 22px;
   animation: contentIn 780ms ease 100ms both;
 }
@@ -617,7 +617,7 @@ h3 {
 
 table {
   width: 100%;
-  min-width: 720px;
+  min-width: 860px;
   border-collapse: collapse;
 }
 
@@ -725,6 +725,71 @@ tbody tr:last-child td {
   50% {
     transform: scale(0.72);
     opacity: 0.72;
+  }
+}
+
+@media (min-width: 1440px) {
+  .app-shell {
+    gap: 24px;
+    padding-top: 32px;
+  }
+
+  .topbar {
+    padding: 16px 22px;
+  }
+
+  .brand-logo {
+    width: 250px;
+    height: 88px;
+    min-width: 250px;
+  }
+
+  .workspace {
+    grid-template-columns: minmax(0, 1.72fr) minmax(500px, 0.82fr);
+    gap: 26px;
+  }
+
+  .upload-panel,
+  .summary-panel,
+  .report-panel {
+    padding: 28px;
+  }
+
+  .drop-zone {
+    min-height: 340px;
+    padding: 42px;
+  }
+
+  .controls {
+    grid-template-columns: minmax(320px, 1fr) minmax(320px, auto) minmax(170px, auto);
+    gap: 16px;
+  }
+
+  .summary-panel {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .download-actions {
+    grid-column: 1 / -1;
+  }
+
+  .metric {
+    min-height: 104px;
+  }
+
+  table {
+    min-width: 1080px;
+  }
+}
+
+@media (min-width: 1720px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1.8fr) minmax(560px, 0.78fr);
+  }
+
+  .report-panel {
+    padding-bottom: 30px;
   }
 }
 

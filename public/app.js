@@ -15,6 +15,7 @@
   const serverChip = document.getElementById("serverChip");
   const imagesConverted = document.getElementById("imagesConverted");
   const imagesResized = document.getElementById("imagesResized");
+  const webpImagesOptimized = document.getElementById("webpImagesOptimized");
   const imageSavings = document.getElementById("imageSavings");
   const unusedImagesRemoved = document.getElementById("unusedImagesRemoved");
   const codeFiles = document.getElementById("codeFiles");
@@ -147,8 +148,18 @@
     for (const image of report.images) {
       const row = document.createElement("tr");
       const savedLabel = `${formatBytes(image.savedBytes)} (${image.savingsPercent}%)`;
+      const status = [];
+
+      if (image.resized) {
+        status.push("resized");
+      }
+
+      if (image.sourceFormat === "webp") {
+        status.push(image.webpOptimized ? "compressed" : "kept");
+      }
+
       const sizeLabel = image.width && image.height
-        ? `${image.width} x ${image.height}${image.resized ? " (resized)" : ""}`
+        ? `${image.width} x ${image.height}${status.length ? ` (${status.join(", ")})` : ""}`
         : "-";
 
       appendCell(row, image.source);
@@ -169,6 +180,7 @@
 
     imagesConverted.textContent = String(summary.imagesConverted);
     imagesResized.textContent = String(summary.imagesResized || 0);
+    webpImagesOptimized.textContent = String(summary.webpImagesOptimized || 0);
     imageSavings.textContent = formatBytes(summary.imageBytesSaved);
     unusedImagesRemoved.textContent = String(summary.unusedImagesRemoved || 0);
     codeFiles.textContent = String(optimizedCodeFiles);

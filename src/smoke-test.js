@@ -21,6 +21,21 @@ async function zipDirectory(sourceDir, outputZip) {
   });
 }
 
+function createPatternBuffer(width, height) {
+  const buffer = Buffer.alloc(width * height * 3);
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = (y * width + x) * 3;
+      buffer[index] = (x * 13 + y * 7) % 256;
+      buffer[index + 1] = (x * 5 + y * 17) % 256;
+      buffer[index + 2] = (x * 19 + y * 3) % 256;
+    }
+  }
+
+  return buffer;
+}
+
 async function main() {
   const tempDir = path.join(__dirname, "..", "storage", "smoke", crypto.randomUUID());
   const sourceDir = path.join(tempDir, "source");
@@ -50,6 +65,14 @@ async function main() {
     }
   }).png().toFile(path.join(sourceDir, "assets", "images", "unused.png"));
 
+  await sharp(createPatternBuffer(960, 540), {
+    raw: {
+      width: 960,
+      height: 540,
+      channels: 3
+    }
+  }).webp({ quality: 100 }).toFile(path.join(sourceDir, "assets", "images", "existing.webp"));
+
   await fs.writeFile(path.join(sourceDir, "index.html"), [
     "<!doctype html>",
     "<html>",
@@ -59,6 +82,7 @@ async function main() {
     "</head>",
     "<body>",
     "<div class=\"slider\"><img class=\"slide\" data-lazy=\"assets/images/hero.png\" alt=\"Hero\"></div>",
+    "<img class=\"existing\" src=\"assets/images/existing.webp\" alt=\"Existing WebP\">",
     "</body>",
     "</html>"
   ].join(""));
@@ -80,6 +104,14 @@ async function main() {
 
   if (result.report.summary.imagesConverted !== 2) {
     throw new Error("Smoke test failed: images were not converted.");
+  }
+
+  if (result.report.summary.webpImagesChecked !== 1) {
+    throw new Error("Smoke test failed: existing WebP image was not checked.");
+  }
+
+  if (result.report.summary.webpImagesOptimized !== 1) {
+    throw new Error("Smoke test failed: existing WebP image was not optimized.");
   }
 
   if (result.report.summary.imagesResized !== 1) {
@@ -121,12 +153,30 @@ async function main() {
     throw new Error("Smoke test failed: resized image was not reported correctly.");
   }
 
+  const existingWebpReport = result.report.images.find((image) => image.source === "assets/images/existing.webp");
+
+  if (!existingWebpReport || !existingWebpReport.webpOptimized || existingWebpReport.converted) {
+    throw new Error("Smoke test failed: existing WebP image was not reported correctly.");
+  }
+
+  if (existingWebpReport.source !== existingWebpReport.output || existingWebpReport.savedBytes <= 0) {
+    throw new Error("Smoke test failed: existing WebP output path or savings were incorrect.");
+  }
+
   if (!/fetchpriority="high"/.test(optimizedHtml) || !/rel="preload"/.test(optimizedHtml)) {
     throw new Error("Smoke test failed: LCP preload/high priority hints were not added.");
   }
 
   if (optimizedPaths.includes("assets/images/unused.webp")) {
     throw new Error("Smoke test failed: unused WebP image remained in the output ZIP.");
+  }
+
+  if (!optimizedPaths.includes("assets/images/existing.webp")) {
+    throw new Error("Smoke test failed: optimized existing WebP image was missing.");
+  }
+
+  if (optimizedPaths.some((filePath) => filePath.includes(".tmp.webp"))) {
+    throw new Error("Smoke test failed: temporary WebP file remained in the output ZIP.");
   }
 
   if (!optimizedPaths.includes("_headers") || !optimizedPaths.includes(".htaccess")) {
