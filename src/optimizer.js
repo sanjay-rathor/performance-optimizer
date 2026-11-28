@@ -16,7 +16,6 @@ const unzipper = require("unzipper");
 sharp.cache(false);
 
 const IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
-const IMAGE_GLOBS = Array.from(IMAGE_EXTENSIONS, (extension) => `**/*${extension}`);
 const OUTPUT_IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".svg", ".ico"]);
 const TEXT_REFERENCE_EXTENSIONS = new Set([
   ".html",
@@ -26,6 +25,7 @@ const TEXT_REFERENCE_EXTENSIONS = new Set([
   ".mjs",
   ".cjs",
   ".json",
+  ".svg",
   ".xml",
   ".txt",
   ".php",
@@ -53,7 +53,8 @@ const HTML_IMAGE_REFERENCE_ATTRIBUTES = [
 const HTML_IMAGE_SRCSET_ATTRIBUTES = [
   "srcset",
   "data-srcset",
-  "data-lazy-srcset"
+  "data-lazy-srcset",
+  "imagesrcset"
 ];
 const HTML_MISC_REFERENCE_ATTRIBUTES = [
   "poster",
@@ -95,8 +96,25 @@ function normalizeOptions(options = {}) {
 function getTemporaryWebpPath(webpAbsPath) {
   return path.join(
     path.dirname(webpAbsPath),
-    `.${path.basename(webpAbsPath)}.${crypto.randomUUID()}.tmp.webp`
+    `.${crypto.randomUUID()}.tmp.webp`
   );
+}
+
+async function reserveImageOutput(rootDir, sourceRelPath, extension, reservedPaths) {
+  const parsed = path.posix.parse(sourceRelPath);
+  const stem = parsed.name.replace(/[^a-z0-9_]+/gi, "_");
+  let output = path.posix.join(parsed.dir, stem + extension);
+  let suffix = 2;
+
+  while (output !== sourceRelPath && (
+    reservedPaths.has(output.toLowerCase()) || await fs.pathExists(path.join(rootDir, output))
+  )) {
+    output = path.posix.join(parsed.dir, `${stem}_${suffix}${extension}`);
+    suffix += 1;
+  }
+
+  reservedPaths.add(output.toLowerCase());
+  return output;
 }
 
 function getImageArea(image) {
@@ -158,8 +176,8 @@ function addLcpPreload($, reference) {
     return 0;
   }
 
-  const href = splitReference(reference).pathPart;
-  const existing = $(`link[rel="preload"][as="image"][href="${href}"]`);
+  const href = reference;
+  const existing = $('link[rel="preload"][as="image"]').filter((_index, element) => $(element).attr("href") === href);
 
   if (existing.length) {
     return 0;
@@ -289,7 +307,7 @@ function makeRelativeReference(webpRelPath, ownerRelPath, originalReference) {
   return nextReference;
 }
 
-function rewriteReference(reference, ownerRelPath, imageMap) {
+function rewriteReference(reference, ownerRelPath, imageMap, allowProjectRelative = false) {
   if (!reference || isExternalReference(reference)) {
     return {
       changed: false,
@@ -299,31 +317,43 @@ function rewriteReference(reference, ownerRelPath, imageMap) {
   }
 
   const { pathPart, suffix } = splitReference(reference);
-  const resolvedRel = resolveReference(pathPart, ownerRelPath);
-
-  if (!resolvedRel) {
-    return {
-      changed: false,
-      value: reference,
-      image: null
-    };
+  let decoded = pathPart;
+  try {
+    decoded = decodeURIComponent(pathPart);
+  } catch (_error) {
+    // A literal percent can appear in older relative references.
   }
 
-  const image = imageMap.get(resolvedRel.toLowerCase());
+  const candidates = [...new Set([decoded, pathPart])].map((candidate) => ({ candidate, suffix }));
+  if (suffix) candidates.push({ candidate: reference, suffix: "" });
 
-  if (!image) {
-    return {
-      changed: false,
-      value: reference,
-      image: null
-    };
+  for (const { candidate, suffix: outputSuffix } of candidates) {
+    const owners = allowProjectRelative && !/^(?:[./]|\\)/.test(candidate)
+      ? [ownerRelPath, "index.html"]
+      : [ownerRelPath];
+
+    for (const owner of owners) {
+      const resolved = resolveReference(candidate, owner);
+      const image = resolved && imageMap.get(resolved.toLowerCase());
+      if (!image) continue;
+
+      if (image.sourceRelPath === image.webpRelPath) {
+        return { changed: false, value: reference, image };
+      }
+
+      const nextPath = makeRelativeReference(image.webpRelPath, owner, pathPart);
+      const value = nextPath.split("/").map(encodePathSegment).join("/") + outputSuffix;
+      return { changed: value !== reference, value, image };
+    }
   }
 
-  return {
-    changed: true,
-    value: `${makeRelativeReference(image.webpRelPath, ownerRelPath, pathPart)}${suffix}`,
-    image
-  };
+  return { changed: false, value: reference, image: null };
+}
+
+function encodePathSegment(segment) {
+  return encodeURIComponent(segment).replace(/[!'()*]/g, (character) => (
+    `%${character.charCodeAt(0).toString(16).toUpperCase()}`
+  ));
 }
 
 function rewriteSrcset(srcset, ownerRelPath, imageMap) {
@@ -331,32 +361,36 @@ function rewriteSrcset(srcset, ownerRelPath, imageMap) {
   let matchedImage = null;
   let matchedReference = null;
 
-  const value = srcset
-    .split(",")
-    .map((item) => {
-      const trimmed = item.trim();
+  const urls = /[\s,]*([^\s,]\S*)/gy;
+  let value = "";
+  let copiedThrough = 0;
+  let token;
 
-      if (!trimmed) {
-        return trimmed;
-      }
+  // Commas inside a URL are valid. Trailing commas end the candidate.
+  while ((token = urls.exec(srcset))) {
+    const reference = token[1].replace(/,+$/, "");
+    const rewritten = rewriteReference(reference, ownerRelPath, imageMap);
 
-      const parts = trimmed.split(/\s+/);
-      const rewritten = rewriteReference(parts[0], ownerRelPath, imageMap);
+    matchedImage = matchedImage || rewritten.image;
+    if (rewritten.image) matchedReference = matchedReference || rewritten.value;
 
-      if (rewritten.changed) {
-        changed = true;
-        matchedImage = matchedImage || rewritten.image;
-        matchedReference = matchedReference || rewritten.value;
-        parts[0] = rewritten.value;
-      }
+    if (rewritten.changed) {
+      const start = urls.lastIndex - token[1].length;
+      value += srcset.slice(copiedThrough, start) + rewritten.value;
+      copiedThrough = start + reference.length;
+      changed = true;
+    }
 
-      return parts.join(" ");
-    })
-    .join(", ");
+    if (token[1] === reference) {
+      const separator = srcset.indexOf(",", urls.lastIndex);
+      if (separator === -1) break;
+      urls.lastIndex = separator + 1;
+    }
+  }
 
   return {
     changed,
-    value,
+    value: value + srcset.slice(copiedThrough),
     image: matchedImage,
     reference: matchedReference
   };
@@ -364,16 +398,22 @@ function rewriteSrcset(srcset, ownerRelPath, imageMap) {
 
 function rewriteCssUrls(css, ownerRelPath, imageMap) {
   let changedCount = 0;
-  const value = css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (match, quote, rawReference) => {
-    const rewritten = rewriteReference(rawReference.trim(), ownerRelPath, imageMap);
+  const value = css.replace(/\burl\(\s*(?:"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|((?:\\[\s\S]|[^'"\\)])+?))\s*\)/gi, (match, doubleQuoted, singleQuoted, unquoted) => {
+    const rawReference = doubleQuoted ?? singleQuoted ?? unquoted;
+    const reference = rawReference.replace(/\\(?:([a-f0-9]{1,6})[\t\n\f\r ]?|(\r\n|[\s\S]))/gi, (_escape, hex, character) => {
+      if (!hex) return /^[\n\f\r]/.test(character) ? "" : character;
+
+      const code = parseInt(hex, 16);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "\ufffd";
+    });
+    const rewritten = rewriteReference(reference.trim(), ownerRelPath, imageMap);
 
     if (!rewritten.changed) {
       return match;
     }
 
     changedCount += 1;
-    const safeQuote = quote || "";
-    return `url(${safeQuote}${rewritten.value}${safeQuote})`;
+    return `url(${JSON.stringify(rewritten.value)})`;
   });
 
   return { value, changedCount };
@@ -381,19 +421,23 @@ function rewriteCssUrls(css, ownerRelPath, imageMap) {
 
 function rewriteJsImageStrings(js, ownerRelPath, imageMap) {
   let changedCount = 0;
-  const value = js.replace(/(["'`])([^"'`]+?\.(?:png|jpe?g)(?:[?#][^"'`]*)?)\1/gi, (match, quote, rawReference) => {
+  const value = js.replace(/(["'`])((?:\\[^\r\n]|(?!\1)[^\\\r\n])*)\1/g, (match, quote, rawReference) => {
     if (quote === "`" && rawReference.includes("${")) {
       return match;
     }
 
-    const rewritten = rewriteReference(rawReference.trim(), ownerRelPath, imageMap);
+    const reference = rawReference.replace(/\\(?:u([a-f\d]{4})|x([a-f\d]{2})|(["'`\\/]))/gi, (_escape, unicode, hex, character) => (
+      character ?? String.fromCharCode(parseInt(unicode || hex, 16))
+    ));
+    const rewritten = rewriteReference(reference, ownerRelPath, imageMap, true);
 
     if (!rewritten.changed) {
       return match;
     }
 
     changedCount += 1;
-    return `${quote}${rewritten.value}${quote}`;
+    const escaped = rewritten.value.replaceAll("\\", "\\\\").replaceAll(quote, `\\${quote}`);
+    return `${quote}${quote === "`" ? escaped.replaceAll("${", "\\${") : escaped}${quote}`;
   });
 
   return { value, changedCount };
@@ -431,21 +475,8 @@ function rewriteHtmlReferenceAttribute(item, attr, ownerRelPath, imageMap) {
 
   const rewritten = rewriteReference(value, ownerRelPath, imageMap);
 
-  if (!rewritten.changed) {
-    return {
-      changed: false,
-      image: null,
-      value
-    };
-  }
-
-  item.attr(attr, rewritten.value);
-
-  return {
-    changed: true,
-    image: rewritten.image,
-    value: rewritten.value
-  };
+  if (rewritten.changed) item.attr(attr, rewritten.value);
+  return rewritten;
 }
 
 function safeZipTarget(rootDir, entryPath) {
@@ -531,69 +562,73 @@ async function listProjectFiles(rootDir, patterns) {
 }
 
 async function convertImages(rootDir, report, webpQuality) {
-  const imageFiles = await listProjectFiles(rootDir, IMAGE_GLOBS);
+  const files = (await listProjectFiles(rootDir, ["**/*"])).map(normalizeRelative);
+  const reservedPaths = new Set(files.map((file) => file.toLowerCase()));
+  const imageFiles = files.filter((file) => OUTPUT_IMAGE_EXTENSIONS.has(path.extname(file).toLowerCase()));
   const imageMap = new Map();
 
-  for (const imageRel of imageFiles) {
-    const sourceRelPath = normalizeRelative(imageRel);
+  for (const sourceRelPath of imageFiles.sort()) {
     const sourceAbsPath = path.join(rootDir, sourceRelPath);
-    const sourceExtension = path.extname(sourceRelPath).toLowerCase();
+    const extension = path.extname(sourceRelPath);
+    const sourceExtension = extension.toLowerCase();
+    const canOptimize = IMAGE_EXTENSIONS.has(sourceExtension);
     const isWebpSource = sourceExtension === ".webp";
-    const parsed = path.posix.parse(sourceRelPath);
-    const webpRelPath = isWebpSource
-      ? sourceRelPath
-      : normalizeRelative(path.posix.join(parsed.dir, `${parsed.name}.webp`));
-    const webpAbsPath = path.join(rootDir, webpRelPath);
-    const outputAbsPath = getTemporaryWebpPath(webpAbsPath);
+    const converted = canOptimize && !isWebpSource;
+    let temporaryPath;
 
     try {
+      const webpRelPath = await reserveImageOutput(rootDir, sourceRelPath, converted ? ".webp" : extension, reservedPaths);
+      const webpAbsPath = path.join(rootDir, webpRelPath);
       const originalStat = await fs.stat(sourceAbsPath);
-      const metadata = await sharp(sourceAbsPath).metadata();
+      const metadata = canOptimize ? await sharp(sourceAbsPath).metadata() : {};
+      const shouldResize = metadata.width > IMAGE_RESIZE_TRIGGER_WIDTH;
+      let optimizedBytes = originalStat.size;
+      let outputInfo = metadata;
+      let usedEncoding = false;
 
-      const shouldResize = Number(metadata.width || 0) > IMAGE_RESIZE_TRIGGER_WIDTH;
-      let imagePipeline = sharp(sourceAbsPath).rotate();
+      if (canOptimize) {
+        temporaryPath = getTemporaryWebpPath(webpAbsPath);
+        const imagePipeline = sharp(sourceAbsPath).rotate();
 
-      if (shouldResize) {
-        imagePipeline = imagePipeline.resize({
-          width: IMAGE_RESIZE_TARGET_WIDTH,
-          withoutEnlargement: true
-        });
-      }
+        if (shouldResize) {
+          imagePipeline.resize({ width: IMAGE_RESIZE_TARGET_WIDTH, withoutEnlargement: true });
+        }
 
-      await fs.ensureDir(path.dirname(outputAbsPath));
-      const outputInfo = await imagePipeline
-        .webp({
+        const encoded = await imagePipeline.webp({
           quality: webpQuality,
           effort: 5,
           smartSubsample: true
-        })
-        .toFile(outputAbsPath);
+        }).toFile(temporaryPath);
 
-      const outputStat = await fs.stat(outputAbsPath);
-      const shouldUseOutput = !isWebpSource || shouldResize || outputStat.size < originalStat.size;
-
-      if (shouldUseOutput) {
-        await fs.move(outputAbsPath, webpAbsPath, { overwrite: true });
-      } else {
-        await fs.remove(outputAbsPath);
+        if (converted || shouldResize || encoded.size < originalStat.size) {
+          await fs.rename(temporaryPath, webpAbsPath);
+          outputInfo = encoded;
+          optimizedBytes = encoded.size;
+          usedEncoding = true;
+        }
       }
 
-      const webpStat = shouldUseOutput ? await fs.stat(webpAbsPath) : originalStat;
+      if (!usedEncoding && webpRelPath !== sourceRelPath) {
+        await fs.copyFile(sourceAbsPath, webpAbsPath, fs.constants.COPYFILE_EXCL);
+      } else if (!canOptimize) {
+        continue;
+      }
+
       const imageResult = {
         source: sourceRelPath,
         output: webpRelPath,
-        sourceFormat: sourceExtension.replace(/^\./, ""),
-        converted: !isWebpSource,
-        webpOptimized: isWebpSource && shouldUseOutput,
+        sourceFormat: sourceExtension.slice(1),
+        converted,
+        webpOptimized: isWebpSource && usedEncoding,
         originalWidth: metadata.width || null,
         originalHeight: metadata.height || null,
-        width: shouldUseOutput ? outputInfo.width || metadata.width || null : metadata.width || null,
-        height: shouldUseOutput ? outputInfo.height || metadata.height || null : metadata.height || null,
+        width: outputInfo.width || null,
+        height: outputInfo.height || null,
         resized: shouldResize,
         originalBytes: originalStat.size,
-        optimizedBytes: webpStat.size,
-        savedBytes: originalStat.size - webpStat.size,
-        savingsPercent: getSavingsPercent(originalStat.size, webpStat.size)
+        optimizedBytes,
+        savedBytes: originalStat.size - optimizedBytes,
+        savingsPercent: getSavingsPercent(originalStat.size, optimizedBytes)
       };
 
       imageMap.set(sourceRelPath.toLowerCase(), {
@@ -606,24 +641,25 @@ async function convertImages(rootDir, report, webpQuality) {
       report.images.push(imageResult);
       if (isWebpSource) {
         report.summary.webpImagesChecked += 1;
-        if (shouldUseOutput) {
+        if (usedEncoding) {
           report.summary.webpImagesOptimized += 1;
         }
-      } else {
+      } else if (converted) {
         report.summary.imagesConverted += 1;
       }
       if (shouldResize) {
         report.summary.imagesResized += 1;
       }
       report.summary.originalImageBytes += originalStat.size;
-      report.summary.optimizedImageBytes += webpStat.size;
+      report.summary.optimizedImageBytes += optimizedBytes;
     } catch (error) {
       report.warnings.push({
         type: "image",
         file: sourceRelPath,
         message: error.message
       });
-      await fs.remove(outputAbsPath).catch(() => {});
+    } finally {
+      if (temporaryPath) await fs.remove(temporaryPath).catch(() => {});
     }
   }
 
@@ -665,11 +701,11 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
       for (const attr of HTML_IMAGE_REFERENCE_ATTRIBUTES) {
         const rewritten = rewriteHtmlReferenceAttribute(image, attr, fileRelPath, imageMap);
 
-        if (rewritten.changed) {
+        if (rewritten.image) {
           matchedImage = matchedImage || rewritten.image;
           matchedReference = matchedReference || rewritten.value;
-          imageReferenceUpdates += 1;
         }
+        if (rewritten.changed) imageReferenceUpdates += 1;
       }
 
       for (const attr of HTML_IMAGE_SRCSET_ATTRIBUTES) {
@@ -681,10 +717,10 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
 
         const rewrittenSrcset = rewriteSrcset(srcset, fileRelPath, imageMap);
 
+        matchedImage = matchedImage || rewrittenSrcset.image;
+        matchedReference = matchedReference || rewrittenSrcset.reference;
         if (rewrittenSrcset.changed) {
           image.attr(attr, rewrittenSrcset.value);
-          matchedImage = matchedImage || rewrittenSrcset.image;
-          matchedReference = matchedReference || rewrittenSrcset.reference;
           imageReferenceUpdates += 1;
         }
       }
@@ -756,7 +792,7 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
       lcpHintUpdates += addLcpPreload($, lcpCandidate.reference);
     }
 
-    $("[srcset], [data-srcset], [data-lazy-srcset]").each((_index, element) => {
+    $(HTML_IMAGE_SRCSET_ATTRIBUTES.map((attr) => `[${attr}]`).join(", ")).each((_index, element) => {
       const item = $(element);
 
       if (item.is("img")) {
@@ -779,7 +815,7 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
       }
     });
 
-    $("[poster], [href], [data-src], [data-lazy], [data-original], [data-lazy-src], [data-bg], [data-background], [data-thumb], [data-lazyload]").each((_index, element) => {
+    $(HTML_MISC_REFERENCE_ATTRIBUTES.map((attr) => `[${attr}]`).join(", ")).each((_index, element) => {
       const item = $(element);
 
       if (item.is("img")) {
@@ -791,6 +827,23 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
         if (rewritten.changed) {
           imageReferenceUpdates += 1;
         }
+      }
+    });
+
+    $('meta[property^="og:image"], meta[name^="twitter:image"], meta[itemprop="image"]').each((_index, element) => {
+      const rewritten = rewriteHtmlReferenceAttribute($(element), "content", fileRelPath, imageMap);
+      if (rewritten.changed) imageReferenceUpdates += 1;
+    });
+
+    $("script:not([src])").each((_index, element) => {
+      const script = $(element);
+      const type = (script.attr("type") || "").trim().toLowerCase();
+      if (type && !/^(?:module|(?:text|application)\/(?:java|ecma)script)$/.test(type)) return;
+
+      const rewritten = rewriteJsImageStrings(script.text(), fileRelPath, imageMap);
+      if (rewritten.changedCount) {
+        script.text(rewritten.value);
+        imageReferenceUpdates += rewritten.changedCount;
       }
     });
 
@@ -938,7 +991,7 @@ async function optimizeCssFiles(rootDir, imageMap, report, options) {
 }
 
 async function optimizeJsFiles(rootDir, imageMap, report, options) {
-  const jsFiles = await listProjectFiles(rootDir, ["**/*.js"]);
+  const jsFiles = await listProjectFiles(rootDir, ["**/*.js", "**/*.mjs", "**/*.cjs"]);
 
   for (const jsRel of jsFiles) {
     const fileRelPath = normalizeRelative(jsRel);
@@ -986,9 +1039,18 @@ async function optimizeJsFiles(rootDir, imageMap, report, options) {
   }
 }
 
-async function removeOriginalImages(rootDir, imageMap, report) {
+async function removeOriginalImages(rootDir, imageMap, report, corpus) {
   for (const image of imageMap.values()) {
     if (image.sourceRelPath.toLowerCase() === image.webpRelPath.toLowerCase()) {
+      continue;
+    }
+
+    if (isImageReferencedInCorpus(image.sourceRelPath, corpus, false)) {
+      report.warnings.push({
+        type: "image-cleanup",
+        file: image.sourceRelPath,
+        message: "Kept the original image because a reference to its old name remains."
+      });
       continue;
     }
 
@@ -1001,7 +1063,7 @@ async function removeOriginalImages(rootDir, imageMap, report) {
       report.warnings.push({
         type: "image-cleanup",
         file: image.sourceRelPath,
-        message: `Converted to WebP, but the original file could not be removed: ${error.message}`
+        message: `The original file could not be removed: ${error.message}`
       });
     }
   }
@@ -1031,7 +1093,7 @@ async function buildReferenceCorpus(rootDir) {
   return chunks.join("\n");
 }
 
-function isImageReferencedInCorpus(imageRelPath, corpus) {
+function isImageReferencedInCorpus(imageRelPath, corpus, includeStem = true) {
   const normalizedPath = normalizeRelative(imageRelPath).toLowerCase();
   const basename = path.posix.basename(normalizedPath);
   const stem = path.posix.basename(normalizedPath, path.posix.extname(normalizedPath));
@@ -1043,10 +1105,11 @@ function isImageReferencedInCorpus(imageRelPath, corpus) {
     `./${normalizedPath}`,
     encodedPath,
     basename,
-    encodedBasename
+    encodedBasename,
+    encodePathSegment(basename).toLowerCase()
   ];
 
-  if (stem.length >= 6) {
+  if (includeStem && stem.length >= 6) {
     checks.push(stem);
   }
 
@@ -1071,18 +1134,8 @@ async function removeEmptyDirectories(rootDir) {
   }
 }
 
-async function removeUnusedImages(rootDir, report) {
-  const imageFiles = await listProjectFiles(rootDir, [
-    "**/*.jpg",
-    "**/*.jpeg",
-    "**/*.png",
-    "**/*.webp",
-    "**/*.avif",
-    "**/*.gif",
-    "**/*.svg",
-    "**/*.ico"
-  ]);
-  const corpus = await buildReferenceCorpus(rootDir);
+async function removeUnusedImages(rootDir, report, corpus) {
+  const imageFiles = await listProjectFiles(rootDir, ["**/*"]);
 
   for (const imageRel of imageFiles) {
     const normalizedPath = normalizeRelative(imageRel);
@@ -1266,8 +1319,9 @@ async function optimizeZip({ inputZip, workDir, outputZip, webpQuality = 78, opt
   await optimizeHtmlFiles(sourceDir, imageMap, report, safeOptions);
   await optimizeCssFiles(sourceDir, imageMap, report, safeOptions);
   await optimizeJsFiles(sourceDir, imageMap, report, safeOptions);
-  await removeOriginalImages(sourceDir, imageMap, report);
-  await removeUnusedImages(sourceDir, report);
+  const corpus = await buildReferenceCorpus(sourceDir);
+  await removeOriginalImages(sourceDir, imageMap, report, corpus);
+  await removeUnusedImages(sourceDir, report, corpus);
   await writePerformanceServerHints(sourceDir, report);
 
   report.summary.optimizedProjectBytes = await getDirSize(sourceDir);

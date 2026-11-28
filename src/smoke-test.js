@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const path = require("path");
 
 const archiver = require("archiver");
+const cheerio = require("cheerio");
 const fs = require("fs-extra");
 const sharp = require("sharp");
 const unzipper = require("unzipper");
@@ -54,7 +55,7 @@ async function main() {
       channels: 3,
       background: "#7fd957"
     }
-  }).png().toFile(path.join(sourceDir, "assets", "images", "hero.png"));
+  }).png().toFile(path.join(sourceDir, "assets", "images", "hero #1.png"));
 
   await sharp({
     create: {
@@ -71,7 +72,12 @@ async function main() {
       height: 540,
       channels: 3
     }
-  }).webp({ quality: 100 }).toFile(path.join(sourceDir, "assets", "images", "existing.webp"));
+  }).webp({ quality: 100 }).toFile(path.join(sourceDir, "assets", "images", "existing + draft.webp"));
+
+  await sharp({ create: { width: 16, height: 16, channels: 3, background: "#fff" } })
+    .webp({ quality: 40 }).toFile(path.join(sourceDir, "assets", "images", "hero_1.webp"));
+
+  await fs.writeFile(path.join(sourceDir, "assets", "images", "mark & badge.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
 
   await fs.writeFile(path.join(sourceDir, "index.html"), [
     "<!doctype html>",
@@ -81,14 +87,16 @@ async function main() {
     "<script src=\"assets/js/app.js\"></script>",
     "</head>",
     "<body>",
-    "<div class=\"slider\"><img class=\"slide\" data-lazy=\"assets/images/hero.png\" alt=\"Hero\"></div>",
-    "<img class=\"existing\" src=\"assets/images/existing.webp\" alt=\"Existing WebP\">",
+    '<div class="slider"><img class="slide" data-lazy="assets/images/hero%20%231.png?v=2#main" alt="Hero"></div>',
+    '<img class="existing" src="assets/images/existing + draft.webp" srcset="assets/images/hero_1.webp, assets/images/existing%20%2B%20draft.webp 2x" alt="Existing WebP">',
+    '<img class="badge" src="assets/images/mark &amp; badge.svg" alt="Badge">',
+    '<script>window.badge = "assets/images/mark & badge.svg";</script>',
     "</body>",
     "</html>"
   ].join(""));
 
-  await fs.writeFile(path.join(sourceDir, "assets", "css", "style.css"), "@font-face{font-family:Demo;src:url('../fonts/demo.woff2')}.hero{background:url('../images/hero.png');color:#111}");
-  await fs.writeFile(path.join(sourceDir, "assets", "js", "app.js"), "const hero='assets/images/hero.png'; console.log(hero);");
+  await fs.writeFile(path.join(sourceDir, "assets", "css", "style.css"), "@font-face{font-family:Demo;src:url('../fonts/demo.woff2')}.hero{background:url('../images/hero #1.png');color:#111}");
+  await fs.writeFile(path.join(sourceDir, "assets", "js", "app.js"), "const hero='assets/images/hero%20%231.png'; const draft='../images/existing + draft.webp'; console.log(hero, draft);");
   await zipDirectory(sourceDir, inputZip);
 
   const result = await optimizeZip({
@@ -106,11 +114,11 @@ async function main() {
     throw new Error("Smoke test failed: images were not converted.");
   }
 
-  if (result.report.summary.webpImagesChecked !== 1) {
+  if (result.report.summary.webpImagesChecked !== 2) {
     throw new Error("Smoke test failed: existing WebP image was not checked.");
   }
 
-  if (result.report.summary.webpImagesOptimized !== 1) {
+  if (result.report.summary.webpImagesOptimized < 1) {
     throw new Error("Smoke test failed: existing WebP image was not optimized.");
   }
 
@@ -137,9 +145,10 @@ async function main() {
   const optimized = await unzipper.Open.file(outputZip);
   const indexEntry = optimized.files.find((file) => file.path === "index.html");
   const optimizedHtml = (await indexEntry.buffer()).toString("utf8");
+  const $ = cheerio.load(optimizedHtml);
   const optimizedPaths = optimized.files.map((file) => file.path);
 
-  if (!/data-lazy="assets\/images\/hero\.webp"/.test(optimizedHtml)) {
+  if ($(".slide").attr("data-lazy") !== "assets/images/hero_1_2.webp?v=2#main") {
     throw new Error("Smoke test failed: lazy slider image was not rewritten to WebP.");
   }
 
@@ -147,19 +156,19 @@ async function main() {
     throw new Error("Smoke test failed: resized lazy slider image dimensions were not added.");
   }
 
-  const heroReport = result.report.images.find((image) => image.source === "assets/images/hero.png");
+  const heroReport = result.report.images.find((image) => image.source === "assets/images/hero #1.png");
 
   if (!heroReport || !heroReport.resized || heroReport.width !== 1920 || heroReport.height !== 960) {
     throw new Error("Smoke test failed: resized image was not reported correctly.");
   }
 
-  const existingWebpReport = result.report.images.find((image) => image.source === "assets/images/existing.webp");
+  const existingWebpReport = result.report.images.find((image) => image.source === "assets/images/existing + draft.webp");
 
   if (!existingWebpReport || !existingWebpReport.webpOptimized || existingWebpReport.converted) {
     throw new Error("Smoke test failed: existing WebP image was not reported correctly.");
   }
 
-  if (existingWebpReport.source !== existingWebpReport.output || existingWebpReport.savedBytes <= 0) {
+  if (existingWebpReport.output !== "assets/images/existing_draft.webp" || existingWebpReport.savedBytes <= 0) {
     throw new Error("Smoke test failed: existing WebP output path or savings were incorrect.");
   }
 
@@ -171,8 +180,25 @@ async function main() {
     throw new Error("Smoke test failed: unused WebP image remained in the output ZIP.");
   }
 
-  if (!optimizedPaths.includes("assets/images/existing.webp")) {
-    throw new Error("Smoke test failed: optimized existing WebP image was missing.");
+  const expectedImages = ["hero_1.webp", "hero_1_2.webp", "existing_draft.webp", "mark_badge.svg"];
+  if (!expectedImages.every((file) => optimizedPaths.includes(`assets/images/${file}`))
+    || optimizedPaths.some((file) => /hero #1|existing \+ draft|mark & badge/.test(file))) {
+    throw new Error("Smoke test failed: image output names were not sanitized without collisions.");
+  }
+  const collisionImage = optimized.files.find((file) => file.path === "assets/images/hero_1.webp");
+  if ((await sharp(await collisionImage.buffer()).metadata()).width !== 16) {
+    throw new Error("Smoke test failed: the existing image was overwritten during conversion.");
+  }
+
+  const optimizedCss = (await optimized.files.find((file) => file.path === "assets/css/style.css").buffer()).toString("utf8");
+  const optimizedJs = (await optimized.files.find((file) => file.path === "assets/js/app.js").buffer()).toString("utf8");
+  if ($(".existing").attr("srcset") !== "assets/images/hero_1.webp, assets/images/existing_draft.webp 2x"
+    || $(".badge").attr("src") !== "assets/images/mark_badge.svg"
+    || !$('script:not([src])').text().includes("assets/images/mark_badge.svg")
+    || !optimizedCss.includes("../images/hero_1_2.webp")
+    || !optimizedJs.includes("assets/images/hero_1_2.webp")
+    || !optimizedJs.includes("../images/existing_draft.webp")) {
+    throw new Error("Smoke test failed: a filename change was not reflected in HTML, CSS, or JavaScript.");
   }
 
   if (optimizedPaths.some((filePath) => filePath.includes(".tmp.webp"))) {
