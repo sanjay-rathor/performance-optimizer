@@ -187,7 +187,7 @@
     zipSize.textContent = formatBytes(summary.zippedBytes);
 
     reportSubtitle.textContent = `${summary.htmlFilesOptimized} HTML, ${summary.cssFilesOptimized} CSS, and ${summary.jsFilesOptimized} JS files optimized. LCP/FCP/TTFB hints added: ${(summary.lcpHintsAdded || 0) + (summary.fcpHintsAdded || 0) + (summary.ttfbHintsAdded || 0)}.`;
-    reportSubtitle.textContent += ` Alt attributes added: ${summary.altAttributesAdded || 0}. Images needing alt text review: ${summary.imagesNeedingAltReview || 0}.`;
+    reportSubtitle.textContent += ` Alt values filled: ${summary.altAttributesAdded || 0}. Images needing alt text review: ${summary.imagesNeedingAltReview || 0}.`;
 
     renderImages(report);
     renderWarnings(report);

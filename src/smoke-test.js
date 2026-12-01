@@ -83,23 +83,27 @@ async function main() {
     "<!doctype html>",
     "<html>",
     "<head>",
+    "<title>Admissions</title>",
     "<link rel=\"stylesheet\" href=\"assets/css/style.css\">",
     "<script src=\"assets/js/app.js\"></script>",
     "</head>",
     "<body>",
     '<div class="slider"><img class="slide" data-lazy="assets/images/hero%20%231.png?v=2#main" alt="Hero"></div>',
     '<img class="existing" src="assets/images/existing + draft.webp" srcset="assets/images/hero_1.webp, assets/images/existing%20%2B%20draft.webp 2x" alt="Existing WebP">',
-    '<img class="badge" src="assets/images/mark &amp; badge.svg" alt="Badge">',
+    '<img class="badge" src="assets/images/mark &amp; badge.svg" alt="  Badge &amp;  mark  ">',
     '<img id="filename-alt" src="assets/images/hero_1.webp" data-src="assets/images/mark%20%26%20badge.svg">',
     '<span id="team-label">Admissions team</span><img id="label-alt" src="assets/images/hero_1.webp" aria-labelledby="team-label">',
     '<figure><img id="caption-alt" src="assets/images/hero_1.webp"><figcaption>A campus tour</figcaption></figure>',
     '<img id="decorative-alt" src="assets/images/mark &amp; badge.svg" role="presentation">',
     '<img id="existing-empty-alt" src="assets/images/mark &amp; badge.svg" alt="">',
-    '<img id="review-alt" src="assets/images/hero_1.webp">',
+    '<img id="blank-alt" src="assets/images/hero_1.webp" title="Preview of the campus" alt="   ">',
+    '<section><h2>Campus life</h2><img id="section-alt" src="assets/images/hero_1.webp"></section>',
+    '<img id="review-alt" src="assets/images/hero_1.webp" alt>',
     '<script>window.badge = "assets/images/mark & badge.svg";</script>',
     "</body>",
     "</html>"
   ].join(""));
+  await fs.writeFile(path.join(sourceDir, "untitled.htm"), '<!doctype html><img src="assets/images/hero_1.webp" alt="">');
 
   await fs.writeFile(path.join(sourceDir, "assets", "css", "style.css"), "@font-face{font-family:Demo;src:url('../fonts/demo.woff2')}.hero{background:url('../images/hero #1.png');color:#111}");
   await fs.writeFile(path.join(sourceDir, "assets", "js", "app.js"), "const hero='assets/images/hero%20%231.png'; const draft='../images/existing + draft.webp'; console.log(hero, draft);");
@@ -157,16 +161,25 @@ async function main() {
   if ($("#filename-alt").attr("alt") !== "Mark badge"
     || $("#label-alt").attr("alt") !== "Admissions team"
     || $("#caption-alt").attr("alt") !== "A campus tour"
-    || $("#decorative-alt").attr("alt") !== ""
-    || $("#existing-empty-alt").attr("alt") !== ""
+    || $("#decorative-alt").attr("alt") !== "Mark badge"
+    || $("#existing-empty-alt").attr("alt") !== "Mark badge"
+    || $("#blank-alt").attr("alt") !== "Preview of the campus"
+    || $("#section-alt").attr("alt") !== "Image for Campus life"
     || $(".slide").attr("alt") !== "Hero"
-    || $("#review-alt").attr("alt") !== undefined) {
+    || $(".badge").attr("alt") !== "  Badge &  mark  "
+    || $("#review-alt").attr("alt") !== "Image for Admissions"
+    || $("img").toArray().some((img) => !$(img).attr("alt")?.trim())) {
     throw new Error("Smoke test failed: missing or existing alt attributes were not handled correctly.");
+  }
+
+  const untitledHtml = (await optimized.files.find((file) => file.path === "untitled.htm").buffer()).toString("utf8");
+  if (cheerio.load(untitledHtml)("img").attr("alt") !== "Image") {
+    throw new Error("Smoke test failed: the page with no context was missing fallback alt text.");
   }
 
   const { altAttributesAdded, imagesNeedingAltReview } = result.report.summary;
   const altWarnings = result.report.warnings.filter((warning) => warning.type === "image-alt");
-  if (altAttributesAdded !== 4 || imagesNeedingAltReview !== 1 || altWarnings.length !== 1) {
+  if (altAttributesAdded !== 9 || imagesNeedingAltReview !== 3 || altWarnings.length !== 3) {
     throw new Error("Smoke test failed: alt text results were not reported correctly.");
   }
 

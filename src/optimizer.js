@@ -702,11 +702,6 @@ function getFilenameAltText(reference) {
 }
 
 function inferImageAltText(image, textForId) {
-  const role = (image.attr("role") || "").trim().toLowerCase();
-  if (/^(?:presentation|none)$/.test(role) || image.attr("aria-hidden")?.trim().toLowerCase() === "true") {
-    return "";
-  }
-
   const labelIds = normalizeAltText(image.attr("aria-labelledby"));
   const labelledBy = labelIds ? labelIds.split(" ").map(textForId).join(" ") : "";
   const explicit = [labelledBy, image.attr("aria-label"), image.attr("data-alt"), image.attr("title")]
@@ -771,25 +766,30 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
       if (!elementsById.has(id)) elementsById.set(id, element);
     });
     const textForId = (id) => $(elementsById.get(id)).text();
+    const pageAltContext = normalizeAltText($("h1").first().text()) || normalizeAltText($("title").first().text());
 
     $("img").each((index, element) => {
       const image = $(element);
       let matchedImage = null;
       let matchedReference = null;
 
-      if (image.attr("alt") === undefined) {
+      if (!normalizeAltText(image.attr("alt"))) {
         const alt = inferImageAltText(image, textForId);
-        if (alt !== null) {
+        if (alt) {
           image.attr("alt", alt);
-          altAttributesAdded += 1;
         } else {
+          const section = image.closest("section, article, aside");
+          const sectionHeading = normalizeAltText(section.find("h1, h2, h3, h4, h5, h6").first().text());
+          const context = sectionHeading || pageAltContext;
+          image.attr("alt", context ? `Image for ${context}` : "Image");
           imagesNeedingAltReview += 1;
           report.warnings.push({
             type: "image-alt",
             file: fileRelPath,
-            message: `Image ${index + 1} needs alt text review. No descriptive filename or label was found.`
+            message: `Image ${index + 1} was given fallback alt text. Review it for a more specific description.`
           });
         }
+        altAttributesAdded += 1;
       }
 
       for (const attr of HTML_IMAGE_REFERENCE_ATTRIBUTES) {
