@@ -90,6 +90,12 @@ async function main() {
     '<div class="slider"><img class="slide" data-lazy="assets/images/hero%20%231.png?v=2#main" alt="Hero"></div>',
     '<img class="existing" src="assets/images/existing + draft.webp" srcset="assets/images/hero_1.webp, assets/images/existing%20%2B%20draft.webp 2x" alt="Existing WebP">',
     '<img class="badge" src="assets/images/mark &amp; badge.svg" alt="Badge">',
+    '<img id="filename-alt" src="assets/images/hero_1.webp" data-src="assets/images/mark%20%26%20badge.svg">',
+    '<span id="team-label">Admissions team</span><img id="label-alt" src="assets/images/hero_1.webp" aria-labelledby="team-label">',
+    '<figure><img id="caption-alt" src="assets/images/hero_1.webp"><figcaption>A campus tour</figcaption></figure>',
+    '<img id="decorative-alt" src="assets/images/mark &amp; badge.svg" role="presentation">',
+    '<img id="existing-empty-alt" src="assets/images/mark &amp; badge.svg" alt="">',
+    '<img id="review-alt" src="assets/images/hero_1.webp">',
     '<script>window.badge = "assets/images/mark & badge.svg";</script>',
     "</body>",
     "</html>"
@@ -147,6 +153,22 @@ async function main() {
   const optimizedHtml = (await indexEntry.buffer()).toString("utf8");
   const $ = cheerio.load(optimizedHtml);
   const optimizedPaths = optimized.files.map((file) => file.path);
+
+  if ($("#filename-alt").attr("alt") !== "Mark badge"
+    || $("#label-alt").attr("alt") !== "Admissions team"
+    || $("#caption-alt").attr("alt") !== "A campus tour"
+    || $("#decorative-alt").attr("alt") !== ""
+    || $("#existing-empty-alt").attr("alt") !== ""
+    || $(".slide").attr("alt") !== "Hero"
+    || $("#review-alt").attr("alt") !== undefined) {
+    throw new Error("Smoke test failed: missing or existing alt attributes were not handled correctly.");
+  }
+
+  const { altAttributesAdded, imagesNeedingAltReview } = result.report.summary;
+  const altWarnings = result.report.warnings.filter((warning) => warning.type === "image-alt");
+  if (altAttributesAdded !== 4 || imagesNeedingAltReview !== 1 || altWarnings.length !== 1) {
+    throw new Error("Smoke test failed: alt text results were not reported correctly.");
+  }
 
   if ($(".slide").attr("data-lazy") !== "assets/images/hero_1_2.webp?v=2#main") {
     throw new Error("Smoke test failed: lazy slider image was not rewritten to WebP.");

@@ -669,6 +669,77 @@ async function convertImages(rootDir, report, webpQuality) {
   return imageMap;
 }
 
+function normalizeAltText(value) {
+  return (value || "").replace(/\s+/g, " ").trim();
+}
+
+function getFilenameAltText(reference) {
+  if (!reference || /^(?:data|blob):/i.test(reference.trim())) return "";
+
+  const parts = splitReference(reference.trim());
+  let filename = path.posix.basename(toPosix(parts.pathPart));
+  try {
+    filename = decodeURIComponent(filename);
+  } catch (_error) {
+    // A filename can contain a literal percent sign.
+  }
+
+  const extension = path.posix.extname(filename);
+  if (!OUTPUT_IMAGE_EXTENSIONS.has(extension.toLowerCase())) return "";
+
+  const stem = filename.slice(0, -extension.length);
+  if (/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(stem)) return "";
+
+  const words = stem
+    .replace(/(?:^|[-_ @])\d+x\d+(?=$|[-_ ])/gi, " ")
+    .replace(/@\d+x$/i, "")
+    .replace(/([\p{Ll}\d])(\p{Lu})/gu, "$1 $2")
+    .match(/[\p{L}\p{M}\p{N}]+/gu) || [];
+  const generic = /^(?:image|img|picture|pic|photo|dscn?|screenshot|banner|hero|slider?|asset|stock|shutterstock|istock|getty|icon|logo|placeholder|spacer|blank|default|untitled|background|bg|desktop|mobile|tablet|large|small|copy|final|new|\d+x?|(?:img|dscn?|pic)\d+|v\d+|[a-f\d]{12,})$/i;
+  if (!words.some((word) => /\p{L}/u.test(word) && !generic.test(word))) return "";
+
+  return words.join(" ").replace(/^\p{L}/u, (letter) => letter.toUpperCase());
+}
+
+function inferImageAltText(image, textForId) {
+  const role = (image.attr("role") || "").trim().toLowerCase();
+  if (/^(?:presentation|none)$/.test(role) || image.attr("aria-hidden")?.trim().toLowerCase() === "true") {
+    return "";
+  }
+
+  const labelIds = normalizeAltText(image.attr("aria-labelledby"));
+  const labelledBy = labelIds ? labelIds.split(" ").map(textForId).join(" ") : "";
+  const explicit = [labelledBy, image.attr("aria-label"), image.attr("data-alt"), image.attr("title")]
+    .map(normalizeAltText).find(Boolean);
+  if (explicit) return explicit;
+
+  const control = image.closest("a[href], button");
+  const controlLabel = normalizeAltText(control.attr("aria-label"));
+  if (controlLabel && control.find("img").length === 1 && !normalizeAltText(control.text())) {
+    return controlLabel;
+  }
+
+  const sources = ["data-src", "data-lazy", "data-original", "data-lazy-src", "src"]
+    .map((attr) => image.attr(attr));
+  const pictureSource = image.parent("picture").children("source").first();
+  for (const element of [image, pictureSource]) {
+    for (const attr of HTML_IMAGE_SRCSET_ATTRIBUTES) {
+      const candidate = (element.attr(attr) || "").match(/^[\s,]*([^\s,]\S*)/);
+      if (candidate) sources.push(candidate[1].replace(/,+$/, ""));
+    }
+  }
+
+  const filenameAlt = sources.map(getFilenameAltText).find(Boolean);
+  if (filenameAlt) return filenameAlt;
+
+  const figure = image.closest("figure");
+  if (figure.find("img").length === 1) {
+    return normalizeAltText(figure.children("figcaption").first().text()) || null;
+  }
+
+  return null;
+}
+
 async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
   const htmlFiles = await listProjectFiles(rootDir, ["**/*.html", "**/*.htm"]);
 
@@ -684,6 +755,8 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
 
     let imageReferenceUpdates = 0;
     let dimensionUpdates = 0;
+    let altAttributesAdded = 0;
+    let imagesNeedingAltReview = 0;
     let loadingUpdates = 0;
     let lcpHintUpdates = 0;
     let fcpHintUpdates = 0;
@@ -692,11 +765,32 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
     let imageIndex = 0;
     const imageElements = [];
     const lcpCandidates = [];
+    const elementsById = new Map();
+    $("[id]").each((_index, element) => {
+      const id = $(element).attr("id");
+      if (!elementsById.has(id)) elementsById.set(id, element);
+    });
+    const textForId = (id) => $(elementsById.get(id)).text();
 
-    $("img").each((_index, element) => {
+    $("img").each((index, element) => {
       const image = $(element);
       let matchedImage = null;
       let matchedReference = null;
+
+      if (image.attr("alt") === undefined) {
+        const alt = inferImageAltText(image, textForId);
+        if (alt !== null) {
+          image.attr("alt", alt);
+          altAttributesAdded += 1;
+        } else {
+          imagesNeedingAltReview += 1;
+          report.warnings.push({
+            type: "image-alt",
+            file: fileRelPath,
+            message: `Image ${index + 1} needs alt text review. No descriptive filename or label was found.`
+          });
+        }
+      }
 
       for (const attr of HTML_IMAGE_REFERENCE_ATTRIBUTES) {
         const rewritten = rewriteHtmlReferenceAttribute(image, attr, fileRelPath, imageMap);
@@ -921,6 +1015,8 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
       minified: options.minifyHtml,
       imageReferenceUpdates,
       dimensionUpdates,
+      altAttributesAdded,
+      imagesNeedingAltReview,
       loadingUpdates,
       lcpHintUpdates,
       fcpHintUpdates,
@@ -929,6 +1025,8 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
     });
 
     report.summary.htmlFilesOptimized += 1;
+    report.summary.altAttributesAdded += altAttributesAdded;
+    report.summary.imagesNeedingAltReview += imagesNeedingAltReview;
     report.summary.lcpHintsAdded += lcpHintUpdates;
     report.summary.fcpHintsAdded += fcpHintUpdates;
   }
@@ -1290,6 +1388,8 @@ function createReport(webpQuality, options) {
       lcpHintsAdded: 0,
       fcpHintsAdded: 0,
       ttfbHintsAdded: 0,
+      altAttributesAdded: 0,
+      imagesNeedingAltReview: 0,
       htmlFilesOptimized: 0,
       cssFilesOptimized: 0,
       jsFilesOptimized: 0
