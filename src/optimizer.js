@@ -989,8 +989,12 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
     fcpHintUpdates += addPreconnectHints($, Array.from(externalOrigins));
 
     const processedHtml = $.html();
-    const outputHtml = options.minifyHtml
-      ? await minifyHtml(processedHtml, {
+    let outputHtml = processedHtml;
+    let htmlMinified = false;
+
+    if (options.minifyHtml) {
+      try {
+        outputHtml = await minifyHtml(processedHtml, {
           collapseBooleanAttributes: true,
           collapseWhitespace: true,
           conservativeCollapse: true,
@@ -1001,8 +1005,16 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
           removeRedundantAttributes: false,
           sortAttributes: false,
           sortClassName: false
-        })
-      : processedHtml;
+        });
+        htmlMinified = true;
+      } catch (error) {
+        report.warnings.push({
+          type: "html",
+          file: fileRelPath,
+          message: `HTML minification skipped. Kept the unminified HTML with optimization updates. ${error.message}`
+        });
+      }
+    }
 
     await fs.writeFile(absPath, outputHtml, "utf8");
     const afterStat = await fs.stat(absPath);
@@ -1012,7 +1024,7 @@ async function optimizeHtmlFiles(rootDir, imageMap, report, options) {
       file: fileRelPath,
       originalBytes: Buffer.byteLength(before),
       optimizedBytes: afterStat.size,
-      minified: options.minifyHtml,
+      minified: htmlMinified,
       imageReferenceUpdates,
       dimensionUpdates,
       altAttributesAdded,
@@ -1099,26 +1111,26 @@ async function optimizeJsFiles(rootDir, imageMap, report, options) {
     let outputJs = rewritten.value;
 
     if (options.minifyJs) {
-      const minified = await terser.minify(rewritten.value, {
-        compress: {
-          passes: 2
-        },
-        format: {
-          comments: false
-        },
-        mangle: false
-      });
-
-      if (minified.error) {
+      try {
+        const minified = await terser.minify(rewritten.value, {
+          compress: {
+            passes: 2
+          },
+          format: {
+            comments: false
+          },
+          mangle: false
+        });
+        outputJs = minified.code || rewritten.value;
+      } catch (error) {
+        const location = Number.isInteger(error.line) ? ` at line ${error.line}` : "";
         report.warnings.push({
           type: "js",
           file: fileRelPath,
-          message: minified.error.message
+          message: `JavaScript minification skipped${location}. Kept the original file. ${error.message}`
         });
         continue;
       }
-
-      outputJs = minified.code || rewritten.value;
     }
 
     await fs.writeFile(absPath, outputJs, "utf8");

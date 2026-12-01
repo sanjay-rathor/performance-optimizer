@@ -107,6 +107,8 @@ async function main() {
 
   await fs.writeFile(path.join(sourceDir, "assets", "css", "style.css"), "@font-face{font-family:Demo;src:url('../fonts/demo.woff2')}.hero{background:url('../images/hero #1.png');color:#111}");
   await fs.writeFile(path.join(sourceDir, "assets", "js", "app.js"), "const hero='assets/images/hero%20%231.png'; const draft='../images/existing + draft.webp'; console.log(hero, draft);");
+  const jsxSource = "const component = <div>Campus preview</div>;\n";
+  await fs.writeFile(path.join(sourceDir, "assets", "js", "component.js"), jsxSource);
   await zipDirectory(sourceDir, inputZip);
 
   const result = await optimizeZip({
@@ -153,6 +155,13 @@ async function main() {
   }
 
   const optimized = await unzipper.Open.file(outputZip);
+  const jsxEntry = optimized.files.find((file) => file.path === "assets/js/component.js");
+  const jsxWarning = result.report.warnings.find((warning) => warning.file === "assets/js/component.js");
+  if (!jsxEntry || (await jsxEntry.buffer()).toString("utf8") !== jsxSource
+    || !jsxWarning?.message.includes("JavaScript minification skipped")) {
+    throw new Error("Smoke test failed: a JavaScript parsing error prevented preserving the file with a warning.");
+  }
+
   const indexEntry = optimized.files.find((file) => file.path === "index.html");
   const optimizedHtml = (await indexEntry.buffer()).toString("utf8");
   const $ = cheerio.load(optimizedHtml);
